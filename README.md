@@ -18,14 +18,14 @@ michaelclip/
 ### macOS / iOS
 
 ```bash
-cd "/Users/a1-6/AI Shared/repo/michaelclip/macos"
+cd "/Users/a1-6/MichaelClip/macos"
 xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClip -destination 'platform=macOS' build
 ```
 
 ### Android
 
 ```bash
-cd "/Users/a1-6/AI Shared/repo/michaelclip/android"
+cd "/Users/a1-6/MichaelClip/android"
 ./build.sh
 ```
 

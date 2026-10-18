@@ -8,7 +8,7 @@ MichaelClip 是跨 macOS / iOS / Android 三端的剪贴板同步工具，品牌
 由 CrossPaste 反编译启发而来，协议与原版保持互通（mDNS 服务类型、DTO 结构、
 ECDSA 配对全部对齐），但代码是独立实现。
 
-- 仓库根：`/Users/a1-6/AI Shared/repo/michaelclip`
+- 仓库根：`/Users/a1-6/MichaelClip`
 - Bundle ID / 包名：`com.michaelqiu.clip`
 - 同步端口：Android 固定 13129；macOS 优先 13129，被占用时回退临时端口
 - 签名 Team：6U2DQJ6Z2N（macOS）、debug.keystore 密码 android（Android）
@@ -41,12 +41,12 @@ michaelclip/
 
 ```bash
 # macOS
-cd "/Users/a1-6/AI Shared/repo/michaelclip/macos"
+cd "/Users/a1-6/MichaelClip/macos"
 xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClip \
   -destination 'platform=macOS' build
 
 # Android（完全离线）
-cd "/Users/a1-6/AI Shared/repo/michaelclip/android"
+cd "/Users/a1-6/MichaelClip/android"
 ./build.sh
 ```
 
