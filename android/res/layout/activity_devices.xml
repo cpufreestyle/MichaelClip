@@ -68,6 +68,44 @@
         android:layout_height="1dp"
         android:background="@color/outline_variant" />
 
+    <!-- Pairing input lives outside the list: an EditText inside a ListView
+         item cannot reliably take focus, so typing into it did nothing. -->
+    <LinearLayout
+        android:id="@+id/pair_input_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
+
+        <EditText
+            android:id="@+id/pair_code_input"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/pairing_code_hint"
+            android:inputType="number"
+            android:maxLength="6"
+            android:textColor="@color/on_surface"
+            android:textColorHint="@color/on_surface_variant" />
+
+        <Button
+            android:id="@+id/pair_submit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="@string/pair"
+            android:textColor="@color/on_primary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -77,6 +115,7 @@
             android:id="@+id/device_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:descendantFocusability="afterDescendants"
             android:divider="@color/outline_variant"
             android:dividerHeight="0.5dp"
             android:scrollbars="vertical" />

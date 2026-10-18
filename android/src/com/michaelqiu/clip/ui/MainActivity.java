@@ -50,17 +50,27 @@ public final class MainActivity extends Activity {
     private EditText search;
     private int typeFilter = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final android.os.HandlerThread pollThread =
+            new android.os.HandlerThread("clipboard-poll");
+    private android.os.Handler pollHandler;
+
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
-            if (store.hasChanged()) {
-                PasteItem item = store.current();
-                if (item != null) {
-                    all.add(0, new PasteData(System.currentTimeMillis(), item, item.type()));
-                    applyFilter();
-                }
+            // Reads the clipboard off the main thread: doing it here kept the
+            // UI permanently busy, so it never went idle and taps on other
+            // controls were dropped.
+            final PasteItem item = store.hasChanged() ? store.current() : null;
+            if (item != null) {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        all.add(0, new PasteData(System.currentTimeMillis(), item, item.type()));
+                        applyFilter();
+                    }
+                });
             }
-            handler.postDelayed(this, 400);
+            pollHandler.postDelayed(this, 400);
         }
     };
     private ClipboardStore store;
@@ -114,7 +124,9 @@ public final class MainActivity extends Activity {
         });
 
         buildChips(chips);
-        handler.postDelayed(poll, 400);
+        pollThread.start();
+        pollHandler = new android.os.Handler(pollThread.getLooper());
+        pollHandler.postDelayed(poll, 400);
 
         // Debug entry: draw a bitmap and put it on the clipboard, so the image
         // capture path can be exercised without a gallery app.
@@ -257,6 +269,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(poll);
+        pollThread.quit();
         // The sync server and mDNS advertisement stay up: they are owned by
         // SyncService / BonjourService, not by this Activity.
     }

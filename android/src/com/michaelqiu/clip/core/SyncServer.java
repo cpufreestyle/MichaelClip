@@ -162,7 +162,9 @@ public final class SyncServer {
         try {
             JSONObject o = new JSONObject(body);
             JSONObject pr = o.getJSONObject("pairingRequest");
-            String submitted = String.valueOf(pr.optInt("token", -1));
+            // Compare the code as text: reading it as an int would drop a 
+            // leading zero and make a valid code look wrong.
+            String submitted = pr.optString("token", "");
 
             if (!PairingCode.get().current().equals(submitted)) {
                 Log.w(TAG, "trust rejected: wrong pairing code");

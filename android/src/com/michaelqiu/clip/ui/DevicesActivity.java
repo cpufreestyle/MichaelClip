@@ -11,21 +11,26 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
-
+import java.util.ArrayList;
+import java.util.List;
 import com.michaelqiu.clip.R;
 import com.michaelqiu.clip.core.BonjourDiscovery;
 import com.michaelqiu.clip.core.BroadcastDiscovery;
+import com.michaelqiu.clip.core.ClipboardStore;
+import com.michaelqiu.clip.core.DeviceIdentity;
 import com.michaelqiu.clip.core.PairingClient;
 import com.michaelqiu.clip.core.PairingCode;
+import com.michaelqiu.clip.core.PasteData;
+import com.michaelqiu.clip.core.PasteItem;
+import com.michaelqiu.clip.core.SyncClient;
 import com.michaelqiu.clip.core.SyncServer;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Devices screen, mirrors com.crosspaste.ui.devices.DevicesContentViewKt.
@@ -35,6 +40,12 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
     /** NsdManager can be dead on some OEM builds; UDP broadcast covers that case. */
     private BroadcastDiscovery broadcast;
     private BonjourDiscovery discovery;
+    /** The device the user tapped, and the target of the pairing row. */
+    private BonjourDiscovery.DiscoveredDevice selected;
+    /** Keeps the pairing code across keyboard and layout redraws. */
+    private String typedCode = "";
+    /** Bound once so the submit handler can read the current text. */
+    private EditText codeInput;
     private final List<BonjourDiscovery.DiscoveredDevice> devices =
             new ArrayList<BonjourDiscovery.DiscoveredDevice>();
     private DeviceAdapter adapter;
@@ -66,12 +77,84 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
                 code.setText(PairingCode.get().rotate());
             }
         });
-        broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {
+        bindPairingInput();
+    }
+
+    /** Wires the fixed pairing row that sits above the device list. */
+    private void bindPairingInput() {
+        final EditText input = (EditText) findViewById(R.id.pair_code_input);
+        codeInput = input;
+        codeInput.addTextChangedListener(new TextWatcher() {
             @Override
-            public void onBroadcastDevicesChanged(List<BroadcastDiscovery.DiscoveredDevice> list) {
-                mergeBroadcast(list);
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                typedCode = s.toString();
+            }
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+        if (!typedCode.isEmpty() && codeInput.getText().length() == 0) {
+            codeInput.setText(typedCode);
+            codeInput.setSelection(typedCode.length());
+        }
+        Button submit = (Button) findViewById(R.id.pair_submit);
+        submit.setClickable(true);
+        submit.setFocusable(true);
+        submit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                submitPairing();
             }
         });
+    }
+
+    /** Sends the typed code to the selected device. */
+    private void submitPairing() {
+        // Read the field live: the view may have been redrawn since it was bound.
+        final EditText input = codeInput;
+        if (input == null) {
+            android.util.Log.w("PairingUI", "code input not bound");
+            return;
+        }
+        String live = input.getText().toString().trim();
+        if (live.length() != 6 && typedCode.length() == 6) {
+            live = typedCode;
+        }
+        if (selected == null) {
+            android.util.Log.w("PairingUI", "no device selected yet");
+            Toast.makeText(this, R.string.select_device_first, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String token = live;
+        if (token.length() != 6) {
+            android.util.Log.w("PairingUI", "code length " + token.length());
+            Toast.makeText(this, R.string.pairing_code_hint, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        android.util.Log.i("PairingUI", "pairing with " + selected.deviceName
+                + " at " + selected.host + ":" + selected.port);
+        final String host = selected.host;
+        final int port = selected.port;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String result = PairingClient.get().trust(host, port, token);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(DevicesActivity.this,
+                                result == null ? "pair failed" : result,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "pair-submit").start();
+    }
+
+    /** Highlights the selected card so the user sees what they are pairing with. */
+    private void refreshSelection() {
+        adapter.notifyDataSetChanged();
     }
 
     /** Fold broadcast results into the same list the adapter renders. */
@@ -93,6 +176,47 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
 
     private BonjourDiscovery.DiscoveredDevice toBonjour(BroadcastDiscovery.DiscoveredDevice b) {
         return BonjourDiscovery.DiscoveredDevice.from(b);
+    }
+
+    /**
+     * Reads the system clipboard and pushes it to the given peer. Runs off the
+     * main thread because the HTTP call blocks.
+     */
+    private void pushClipboardTo(final String host, final int port) {
+        final ClipboardStore cs = ClipboardStore.get(this);
+        final PasteItem item = cs.current();
+        if (item == null) {
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(DevicesActivity.this, R.string.nothing_to_send,
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+            return;
+        }
+
+        final PasteData data = new PasteData(
+                System.currentTimeMillis(), item, item.type());
+        data.appInstanceId = DeviceIdentity.appInstanceId();
+        data.source = DeviceIdentity.deviceName();
+        data.createTime = System.currentTimeMillis();
+        data.remote = false;
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = SyncClient.pushPaste(host, port, data);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(DevicesActivity.this,
+                                ok ? R.string.sent : R.string.send_failed,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }, "push-paste").start();
     }
 
     @Override
@@ -158,7 +282,9 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             LinearLayout card = new LinearLayout(DevicesActivity.this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(pad, pad, pad, pad);
-            card.setBackgroundColor(getResources().getColor(R.color.surface_container_low));
+            boolean isSelected = selected != null && selected.deviceName.equals(d.deviceName);
+            card.setBackgroundColor(getResources().getColor(
+                    isSelected ? R.color.primary_container : R.color.surface_container_low));
 
             LinearLayout row = new LinearLayout(DevicesActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -186,48 +312,36 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             meta.setTextSize(12);
             card.addView(meta);
 
-            // Pairing: the code the peer shows in its own UI.
-            LinearLayout pairRow = new LinearLayout(DevicesActivity.this);
-            pairRow.setOrientation(LinearLayout.HORIZONTAL);
-            pairRow.setGravity(Gravity.CENTER_VERTICAL);
-
-            final EditText code = new EditText(DevicesActivity.this);
-            code.setHint(R.string.pairing_code_hint);
-            code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            code.setTextColor(getResources().getColor(R.color.on_surface));
-            code.setHintTextColor(getResources().getColor(R.color.on_surface_variant));
-            LinearLayout.LayoutParams codeLp = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            pairRow.addView(code, codeLp);
-
-            TextView pairBtn = new TextView(DevicesActivity.this);
-            pairBtn.setText(R.string.pair);
-            pairBtn.setTextColor(getResources().getColor(R.color.on_primary));
-            pairBtn.setBackgroundColor(getResources().getColor(R.color.primary));
-            int btnPad = (int) (14 * dens);
-            pairBtn.setPadding(btnPad, (int) (6 * dens), btnPad, (int) (6 * dens));
-            pairBtn.setOnClickListener(new View.OnClickListener() {
+            // Tapping the card selects it as the pairing target. The
+            // code field and the pair button live in the fixed row
+            // above the list, because an EditText inside a ListView item
+            // cannot take focus reliably.
+            card.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    String token = code.getText().toString().trim();
-                    if (token.length() != 6) {
-                        Toast.makeText(DevicesActivity.this, R.string.pairing_code_hint,
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    final String result = PairingClient.get().trust(d.host, d.port, token);
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(DevicesActivity.this,
-                                    result == null ? "pair failed" : result,
-                                    Toast.LENGTH_LONG).show();
-                        }
-                    });
+                    selected = d;
+                    refreshSelection();
                 }
             });
-            pairRow.addView(pairBtn);
-            card.addView(pairRow);
+
+            // Send: pushes the current clipboard to this peer.
+            TextView sendBtn = new TextView(DevicesActivity.this);
+            sendBtn.setText(R.string.send_clipboard);
+            sendBtn.setTextColor(getResources().getColor(R.color.on_primary));
+            sendBtn.setBackgroundColor(getResources().getColor(R.color.primary));
+            int sPad = (int) (14 * dens);
+            sendBtn.setPadding(sPad, (int) (8 * dens), sPad, (int) (8 * dens));
+            sendBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pushClipboardTo(d.host, d.port);
+                }
+            });
+            LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            sendLp.topMargin = (int) (8 * dens);
+            sendBtn.setLayoutParams(sendLp);
+            card.addView(sendBtn);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

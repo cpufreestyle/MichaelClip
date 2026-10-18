@@ -39,7 +39,12 @@ final class PairingClient: ObservableObject {
     // MARK: /sync/trust, mirrors SyncClientApi.trust
 
     func trust(host: String, port: Int, token: String) async throws {
-        guard let tokenInt = Int(token), tokenInt > 0, String(tokenInt).count == 6 else {
+        // Validate the digits as typed: a code may start with zero, and
+        // converting to Int first would drop that zero and make a valid
+        // 6-digit code look 5 digits long.
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count == 6, trimmed.allSatisfy({ $0.isNumber }),
+              let tokenInt = Int(trimmed) else {
             status = "Waiting for code"
             lastError = "Enter the 6-digit code shown by the other device"
             throw SyncError.connectionFailed("invalid token")
