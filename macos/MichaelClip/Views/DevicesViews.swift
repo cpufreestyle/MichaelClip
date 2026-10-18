@@ -30,6 +30,36 @@ struct DevicesContentView: View {
         }
     }
 
+    /// The code this device shows. A peer pairs by typing it on their side,
+    /// so both devices confirm: you read theirs, they read yours.
+    private var localPairingPanel: some View {
+        HStack(spacing: Spacing.small2X) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.yourPairingCode)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                Text(PairingCode.shared.current)
+                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.onSurface(scheme))
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            Button {
+                PairingCode.shared.rotate()
+            } label: {
+                Label(L10n.rotateCode, systemImage: "arrow.triangle.2.circlepath")
+                    .font(AppFont.propertyText(scheme))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help(L10n.rotateCode)
+        }
+        .padding(Spacing.medium)
+        .background(Color.surfaceContainerLow(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small2X, style: .continuous))
+        .padding(.horizontal, Spacing.large2X)
+    }
+
     private var header: some View {
         VStack(spacing: Spacing.tiny2X) {
             HStack {
@@ -62,6 +92,7 @@ struct DevicesContentView: View {
                     .font(AppFont.numberText(scheme))
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
             }
+            localPairingPanel
             Group {
                 if bonjour.discovered.isEmpty {
                     VStack(spacing: Spacing.small) {

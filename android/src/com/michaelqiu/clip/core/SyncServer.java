@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -90,29 +91,49 @@ public final class SyncServer {
     private void handle(Socket s) {
         try {
             s.setSoTimeout(5000);
-            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-            String requestLine = in.readLine();
-            if (requestLine == null) return;
-            String[] parts = requestLine.split(" ");
+            // Parse the head from a byte buffer, then read exactly
+            // Content-Length bytes. A BufferedReader buffers ahead and
+            // consumes part of the body, which silently corrupts JSON.
+            java.io.InputStream raw = s.getInputStream();
+
+            ByteArrayOutputStream head = new ByteArrayOutputStream();
+            int prev = -1;
+            while (true) {
+                int b = raw.read();
+                if (b < 0) return;
+                head.write(b);
+                // Stop at the blank line that ends the header block.
+                if (prev == 13 && b == 10 && head.toString("UTF-8").endsWith(CRLF + CRLF)) {
+                    break;
+                }
+                prev = b;
+            }
+
+            String[] headLines = head.toString("UTF-8").split(CRLF);
+            if (headLines.length == 0 || headLines[0].trim().isEmpty()) return;
+            String[] parts = headLines[0].split(" ");
             if (parts.length < 2) return;
             String method = parts[0];
             String path = parts[1];
 
             int contentLength = 0;
-            String line;
-            while ((line = in.readLine()) != null && !line.isEmpty()) {
-                if (line.toLowerCase().startsWith("content-length:")) {
-                    contentLength = Integer.parseInt(line.substring(15).trim());
+            for (int i = 1; i < headLines.length; i++) {
+                String ln = headLines[i].toLowerCase();
+                if (ln.startsWith("content-length:")) {
+                    contentLength = Integer.parseInt(headLines[i].substring(15).trim());
                 }
             }
-            StringBuilder body = new StringBuilder();
-            for (int i = 0; i < contentLength; i++) {
-                int ch = in.read();
-                if (ch < 0) break;
-                body.append((char) ch);
-            }
 
-            String payload = route(method, path, body.toString());
+            byte[] bodyBytes = new byte[contentLength];
+            int read = 0;
+            while (read < contentLength) {
+                int n = raw.read(bodyBytes, read, contentLength - read);
+                if (n < 0) break;
+                read += n;
+            }
+            String body = new String(bodyBytes, 0, Math.max(read, 0), StandardCharsets.UTF_8);
+
+            String payload = route(method, path, body);
             byte[] out = payload.getBytes(StandardCharsets.UTF_8);
             OutputStream os = s.getOutputStream();
             String headers = "HTTP/1.1 200 OK" + CRLF
@@ -132,6 +153,35 @@ public final class SyncServer {
 
     private static final String CRLF = "\r\n";
 
+    /**
+     * POST /sync/trust. Validates the pairing code the peer read off this
+     * device's screen, then records the peer as trusted so /sync/paste will
+     * accept its uploads.
+     */
+    private String handleTrust(String body) {
+        try {
+            JSONObject o = new JSONObject(body);
+            JSONObject pr = o.getJSONObject("pairingRequest");
+            String submitted = String.valueOf(pr.optInt("token", -1));
+
+            if (!PairingCode.get().current().equals(submitted)) {
+                Log.w(TAG, "trust rejected: wrong pairing code");
+                return "{\"error\":\"invalid pairing code\"}";
+            }
+
+            String peerId = o.optString("appInstanceId", "");
+            if (peerId.isEmpty()) {
+                peerId = pr.optString("signPublicKey", "");
+            }
+            PairingCode.get().grant(peerId);
+            Log.i(TAG, "trust granted to " + peerId);
+            return "\"ok\"";
+        } catch (Exception e) {
+            Log.w(TAG, "trust failed", e);
+            return "{\"error\":\"malformed trust request\"}";
+        }
+    }
+
     private String route(String method, String path, String body) {
         if ("GET".equals(method) && "/sync/syncInfo".equals(path)) {
             return SyncInfo.local(port).toString();
@@ -142,8 +192,15 @@ public final class SyncServer {
         if ("POST".equals(method) && "/sync/heartbeat/syncInfo".equals(path)) {
             return "\"ok\"";
         }
-        if ("GET".equals(method) && ("/sync/showToken".equals(path) || "/sync/showPairingCode".equals(path))) {
+        if ("GET".equals(method) && "/sync/showPairingCode".equals(path)) {
+            // The code this device displays; a peer pairs by submitting it.
+            return "\"" + PairingCode.get().current() + "\"";
+        }
+        if ("GET".equals(method) && "/sync/showToken".equals(path)) {
             return "";
+        }
+        if ("POST".equals(method) && "/sync/trust".equals(path)) {
+            return handleTrust(body);
         }
         if ("POST".equals(method) && "/sync/paste".equals(path)) {
             try {

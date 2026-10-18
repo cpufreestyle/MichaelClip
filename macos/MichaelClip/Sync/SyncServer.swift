@@ -138,8 +138,16 @@ final class SyncServer: ObservableObject {
 
         // The real app leaves these empty until a local session is authorized;
         // returning fake data here would make peers think pairing succeeded.
-        case ("GET", "/sync/showToken"), ("GET", "/sync/showPairingCode"):
+        case ("GET", "/sync/showPairingCode"):
+            // The code this device displays; a peer pairs by submitting it.
+            return ok(Data("\"\(PairingCode.shared.current)\"".utf8))
+
+        case ("GET", "/sync/showToken"):
+            // Token exchange is not part of the code-based pairing flow.
             return ("200 OK", Data())
+
+        case ("POST", "/sync/trust"):
+            return handleTrust(body: body)
 
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
@@ -157,6 +165,31 @@ final class SyncServer: ObservableObject {
         default:
             return ("404 Not Found", Data("{\"error\":\"not found\"}".utf8))
         }
+    }
+    /// POST /sync/trust. Validates the pairing code the peer read off this
+    /// device's screen, then records the peer as trusted.
+    private func handleTrust(body: String) -> (String, Data) {
+        guard
+            let data = body.data(using: .utf8),
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let pairing = json["pairingRequest"] as? [String: Any]
+        else {
+            return ("400 Bad Request", Data("{\"error\":\"malformed trust request\"}".utf8))
+        }
+
+        let submitted = String(describing: pairing["token"] ?? -1)
+        guard submitted == PairingCode.shared.current else {
+            NSLog("MichaelClip: trust rejected, wrong pairing code")
+            return ("403 Forbidden", Data("{\"error\":\"invalid pairing code\"}".utf8))
+        }
+
+        var peerId = json["appInstanceId"] as? String ?? ""
+        if peerId.isEmpty {
+            peerId = pairing["signPublicKey"] as? String ?? ""
+        }
+        PairingCode.shared.grant(peerId)
+        NSLog("MichaelClip: trust granted to \(peerId)")
+        return ok(Data("\"ok\"".utf8))
     }
 
     private func ok(_ payload: Data?) -> (String, Data) {

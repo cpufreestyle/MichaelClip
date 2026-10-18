@@ -95,6 +95,8 @@ enum L10n {
     static var listeningOn: String { tr("Listening on", "监听端口") }
     static var stopped: String { tr("Stopped", "已停止") }
     static var pair: String { tr("Pair", "配对") }
+    static var yourPairingCode: String { tr("Your pairing code", "本机配对码") }
+    static var rotateCode: String { tr("New code", "换一个") }
     static var sending: String { tr("Sending…", "发送中…") }
     static var sendLatestPaste: String { tr("Send latest paste", "发送最新粘贴") }
     static var sent: String { tr("Sent", "已发送") }

@@ -20,6 +20,8 @@
     <string name="this_device">本机</string>
     <string name="no_devices_found">未发现设备</string>
     <string name="discovery_hint">设备发现需要本地网络权限。请在 系统设置 > 应用 > MichaelClip > 权限 中允许本地网络，随后同一网络内运行 MichaelClip 的设备会自动出现在这里。</string>
+    <string name="your_pairing_code">本机配对码</string>
+    <string name="rotate_code">换一个</string>
     <string name="no_connected_devices">无已连接设备</string>
     <string name="listening_on">监听端口</string>
     <string name="stopped">已停止</string>

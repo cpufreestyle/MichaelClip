@@ -21,6 +21,7 @@ import com.michaelqiu.clip.R;
 import com.michaelqiu.clip.core.BonjourDiscovery;
 import com.michaelqiu.clip.core.BroadcastDiscovery;
 import com.michaelqiu.clip.core.PairingClient;
+import com.michaelqiu.clip.core.PairingCode;
 import com.michaelqiu.clip.core.SyncServer;
 
 import java.util.ArrayList;
@@ -51,6 +52,20 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
 
         // Started in onStart: a reused Activity does not re-run onCreate.
         discovery = new BonjourDiscovery(this, this);
+        bindPairingPanel();
+    }
+
+    /** Show this device's own pairing code and let the user rotate it. */
+    private void bindPairingPanel() {
+        final TextView code = (TextView) findViewById(R.id.pairing_code);
+        final TextView rotate = (TextView) findViewById(R.id.rotate_code);
+        code.setText(PairingCode.get().current());
+        rotate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                code.setText(PairingCode.get().rotate());
+            }
+        });
         broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {
             @Override
             public void onBroadcastDevicesChanged(List<BroadcastDiscovery.DiscoveredDevice> list) {
@@ -101,6 +116,7 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             discovery = new BonjourDiscovery(this, this);
         }
         discovery.start();
+        bindPairingPanel();
         if (broadcast == null) {
             broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {
                 @Override
