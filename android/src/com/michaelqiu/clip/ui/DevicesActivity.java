@@ -28,6 +28,7 @@ import com.michaelqiu.clip.core.PairingClient;
 import com.michaelqiu.clip.core.PairingCode;
 import com.michaelqiu.clip.core.PasteData;
 import com.michaelqiu.clip.core.PasteItem;
+import com.michaelqiu.clip.core.KnownPeers;
 import com.michaelqiu.clip.core.SyncClient;
 import com.michaelqiu.clip.core.SyncServer;
 
@@ -46,6 +47,9 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
     private String typedCode = "";
     /** Bound once so the submit handler can read the current text. */
     private EditText codeInput;
+    /** Latest discovery result, kept so the list can be rebuilt. */
+    private List<BonjourDiscovery.DiscoveredDevice> discoveredCache =
+            new ArrayList<BonjourDiscovery.DiscoveredDevice>();
     private final List<BonjourDiscovery.DiscoveredDevice> devices =
             new ArrayList<BonjourDiscovery.DiscoveredDevice>();
     private DeviceAdapter adapter;
@@ -59,7 +63,9 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
         ListView list = (ListView) findViewById(R.id.device_list);
         adapter = new DeviceAdapter();
         list.setAdapter(adapter);
-        list.setEmptyView(findViewById(R.id.device_empty));
+        // No setEmptyView: the list itself carries the "nothing found" state,
+        // because a remembered peer still belongs in the list when discovery
+        // finds nothing.
 
         // Started in onStart: a reused Activity does not re-run onCreate.
         discovery = new BonjourDiscovery(this, this);
@@ -140,6 +146,12 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             @Override
             public void run() {
                 final String result = PairingClient.get().trust(host, port, token);
+                // Remember the address so this peer stays reachable when
+                // discovery is not. /sync/trust answers "ok" only, so the peer's
+                // own deviceId is unknown here; its address is what we keep.
+                if (result != null && result.contains("ok")) {
+                    KnownPeers.record(DevicesActivity.this, host, host, port);
+                }
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -159,19 +171,19 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
 
     /** Fold broadcast results into the same list the adapter renders. */
     private void mergeBroadcast(final List<BroadcastDiscovery.DiscoveredDevice> list) {
-        main.post(new Runnable() {
-            @Override
-            public void run() {
-                for (BroadcastDiscovery.DiscoveredDevice b : list) {
-                    boolean present = false;
-                    for (BonjourDiscovery.DiscoveredDevice d : devices) {
-                        if (d.deviceName.equals(b.deviceName)) { present = true; break; }
-                    }
-                    if (!present) devices.add(toBonjour(b));
-                }
-                adapter.notifyDataSetChanged();
+        // Fold the broadcast results into the same cache the mDNS path uses, so
+        // both feed one list instead of appending to it independently.
+        List<BonjourDiscovery.DiscoveredDevice> merged =
+                new ArrayList<BonjourDiscovery.DiscoveredDevice>(discoveredCache);
+        for (BroadcastDiscovery.DiscoveredDevice b : list) {
+            boolean present = false;
+            for (BonjourDiscovery.DiscoveredDevice d : merged) {
+                if (d.deviceName.equals(b.deviceName)) { present = true; break; }
             }
-        });
+            if (!present) merged.add(toBonjour(b));
+        }
+        discoveredCache = merged;
+        refreshDeviceList();
     }
 
     private BonjourDiscovery.DiscoveredDevice toBonjour(BroadcastDiscovery.DiscoveredDevice b) {
@@ -221,15 +233,31 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
 
     @Override
     public void onDevicesChanged(final List<BonjourDiscovery.DiscoveredDevice> list) {
+        discoveredCache = list;
+        refreshDeviceList();
+    }
+
+    private void refreshDeviceList() {
         main.post(new Runnable() {
             @Override
             public void run() {
                 devices.clear();
-                devices.addAll(list);
+                devices.addAll(discoveredCache);
+                // A peer discovery already found stays as the primary
+                // entry; the remembered address is only a stand-in
+                // for a silent network.
+                if (devices.isEmpty()) {
+                    for (KnownPeers.Peer p : KnownPeers.all(DevicesActivity.this)) {
+                        devices.add(new BonjourDiscovery.DiscoveredDevice(
+                                p.deviceId, p.host, "Paired", "", "",
+                                p.host, p.port, p.deviceId));
+                    }
+                }
                 adapter.notifyDataSetChanged();
             }
         });
     }
+
 
     @Override
     protected void onStart() {
@@ -240,6 +268,9 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             discovery = new BonjourDiscovery(this, this);
         }
         discovery.start();
+        // Discovery only reports on change, so ask once now: without this the
+        // remembered peers stay invisible until something appears or vanishes.
+        refreshDeviceList();
         bindPairingPanel();
         if (broadcast == null) {
             broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {

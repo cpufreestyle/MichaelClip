@@ -83,6 +83,17 @@ final class PairingClient: ObservableObject {
         if http.statusCode == 200 {
             status = "Trusted"
             lastError = nil
+            // Remember the address so this peer stays reachable when discovery
+            // is not (router multicast isolation, sleeping phone, dead mDNSd).
+            // /sync/trust answers with "ok" only, so the peer's own deviceId is
+            // not known here; its address is what we actually need to keep.
+            KnownPeers.record(KnownPeers.Peer(
+                deviceId: host,
+                deviceName: host,
+                host: host,
+                port: port,
+                appInstanceId: DeviceIdentity.appInstanceId
+            ))
         } else {
             status = "Rejected"
             lastError = "HTTP " + String(http.statusCode) + " " + body

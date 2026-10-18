@@ -152,6 +152,13 @@ public final class BonjourDiscovery {
         publish();
     }
 
+    /** Devices discovery currently knows about, without waiting for a change. */
+    public List<DiscoveredDevice> current() {
+        List<DiscoveredDevice> copy = new ArrayList<DiscoveredDevice>();
+        synchronized (devices) { copy.addAll(devices); }
+        return copy;
+    }
+
     /**
      * NsdManager browsing needs to receive multicast traffic, and the Wi-Fi
      * stack drops multicast packets by default to save power. Without this

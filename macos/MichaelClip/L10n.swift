@@ -102,6 +102,7 @@ enum L10n {
     static var sent: String { tr("Sent", "已发送") }
     static var nothingToSend: String { tr("Nothing to send", "无可发送内容") }
     static var pairingCodePlaceholder: String { tr("6-digit code", "6 位配对码") }
+    static var pairedDevices: String { tr("Paired devices", "已配对设备") }
     static var searchNearby: String { tr("Search for nearby devices", "搜索附近设备") }
     static var settingsAppearance: String { tr("Appearance Settings", "外观设置") }
     static var settingsAppearanceDesc: String { tr("Theme, language, search window", "主题、语言、搜索窗口") }

@@ -147,8 +147,48 @@ struct DevicesContentView: View {
             Text(L10n.noConnectedDevices)
                 .font(AppFont.emptyScreenTips(scheme))
                 .foregroundStyle(Color.onSurfaceVariant(scheme))
+
+            // Discovery can fail for reasons outside this app (router multicast
+            // isolation, a sleeping peer, a dead mDNS daemon). A peer we have
+            // already paired with is still reachable at its last known address,
+            // so offer it directly instead of leaving the user stuck.
+            if !KnownPeers.all.isEmpty {
+                Text(L10n.pairedDevices)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    .padding(.top, Spacing.small)
+                ForEach(KnownPeers.all, id: \.deviceId) { peer in
+                    Button {
+                        pushLatestPaste(to: peer.host, port: peer.port)
+                    } label: {
+                        HStack(spacing: Spacing.small) {
+                            Image(systemName: "arrow.right.circle")
+                            Text(peer.host + ":" + String(peer.port))
+                                .font(AppFont.propertyText(scheme))
+                            Spacer(minLength: 0)
+                            Text(L10n.sendLatestPaste)
+                                .font(AppFont.propertyText(scheme))
+                        }
+                        .padding(.horizontal, Spacing.medium)
+                        .padding(.vertical, Spacing.small)
+                        .background(Color.surfaceContainerLow(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small2X, style: .continuous))
+                    }
+                    .buttonStyle(.borderless)
+                    .frame(maxWidth: 420)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Sends the newest local paste to a peer we already know, used when
+/// discovery has not turned the device up yet.
+private func pushLatestPaste(to host: String, port: Int) {
+    Task { @MainActor in
+        guard let latest = PasteStore.shared.items.first else { return }
+        try? await SyncClient.pushPaste(latest, host: host, port: port)
     }
 }
 
