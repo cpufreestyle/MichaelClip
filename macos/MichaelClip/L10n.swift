@@ -88,7 +88,7 @@ enum L10n {
     static var mdnsAdvertising: String { tr("advertising", "广播中") }
     static var mdnsNotStarted: String { tr("not started", "未启动") }
     static var noDevicesFound: String { tr("No devices found yet", "未发现设备") }
-    static var discoveryHint: String { tr("Discovery needs local-network access. Grant it in System Settings > Privacy & Security > Local Network > MichaelClip, then devices running CrossPaste on this network appear here automatically.", "设备发现需要本地网络权限。请在 系统设置 > 隐私与安全性 > 本地网络 中允许 MichaelClip，随后同一网络内运行 CrossPaste 的设备会自动出现在这里。") }
+    static var discoveryHint: String { tr("Discovery needs local-network access. Grant it in System Settings > Privacy & Security > Local Network > MichaelClip, then other MichaelClip devices on this network appear here automatically.", "设备发现需要本地网络权限。请在 系统设置 > 隐私与安全性 > 本地网络 中允许 MichaelClip，随后同一网络内运行 MichaelClip 的设备会自动出现在这里。") }
     static var browsing: String { tr("Browsing", "正在浏览") }
     static var foundCount: String { tr("found", "发现") }
     static var noConnectedDevices: String { tr("No Connected Devices", "无已连接设备") }

@@ -66,19 +66,20 @@ final class SampleData {
     private init() {
         items = [
             PasteData(id: 487, appInstanceId: "533F774E-1839-5C4F-B3CB-972E81A8006F", favorite: false,
-                      pasteAppearItem: PasteItem(hash: md5("a"), size: 138, extraInfo: [:],
-                                                 text: "[rea-decompiler](slashCommand;rea-decompiler) [CrossPaste.app](file;file:///Applications/CrossPaste.app)"),
-                      pasteType: .text, source: "ChatGPT", size: 138, hash: md5("a"),
-                      createTime: 1791985448272, pasteSearchContent: "rea-decompiler CrossPaste.app", pasteState: 1, remote: false),
+                      pasteAppearItem: PasteItem(hash: md5("a"), size: 118, extraInfo: [:],
+                                                 text: "MichaelClip 让剪贴板在 Mac、iPhone 与 Android 之间自动同步"),
+                      pasteType: .text, source: "MichaelClip", size: 118, hash: md5("a"),
+                      createTime: 1791985448272, pasteSearchContent: "MichaelClip 剪贴板同步", pasteState: 1, remote: false),
             PasteData(id: 484, appInstanceId: "392b8ab413f4ea44", favorite: false,
-                      pasteAppearItem: PasteItem(hash: md5("b"), size: 95, extraInfo: [:],
-                                                 url: "https://sub1.smallstrawberry.com/api/v1/client/subscribe?token=36168405c0c5492c90ec7e34b19f2460"),
-                      pasteType: .url, source: "", size: 190, hash: md5("b"),
-                      createTime: 1791984577186, pasteSearchContent: "https://sub1.smallstrawberry.com", pasteState: 1, remote: true),
+                      pasteAppearItem: PasteItem(hash: md5("b"), size: 96, extraInfo: [:],
+                                                 url: "https://example.com/getting-started"),
+                      pasteType: .url, source: "", size: 96, hash: md5("b"),
+                      createTime: 1791984577186, pasteSearchContent: "https://example.com/getting-started", pasteState: 1, remote: true),
             PasteData(id: 482, appInstanceId: "533F774E-1839-5C4F-B3CB-972E81A8006F", favorite: true,
-                      pasteAppearItem: PasteItem(hash: md5("c"), size: 190, extraInfo: [:], html: "<h1>CrossPaste</h1>"),
-                      pasteType: .html, source: "ChatGPT", size: 190, hash: md5("c"),
-                      createTime: 1791886092388, pasteSearchContent: "CrossPaste", pasteState: 1, remote: false),
+                      pasteAppearItem: PasteItem(hash: md5("c"), size: 154, extraInfo: [:],
+                                                 html: "<h1>Hello MichaelClip</h1><p>复制一次，处处可用。</p>"),
+                      pasteType: .html, source: "MichaelClip", size: 154, hash: md5("c"),
+                      createTime: 1791886092388, pasteSearchContent: "Hello MichaelClip", pasteState: 1, remote: false),
         ]
     }
 }

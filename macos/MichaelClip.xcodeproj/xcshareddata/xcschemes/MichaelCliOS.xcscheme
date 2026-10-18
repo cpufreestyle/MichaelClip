@@ -17,7 +17,7 @@
                BlueprintIdentifier = "E30000000000000000000002"
                BuildableName = "MichaelCliOS.app"
                BlueprintName = "MichaelCliOS"
-               ReferencedContainer = "container:CrossPasteReplica.xcodeproj">
+               ReferencedContainer = "container:MichaelClip.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -47,7 +47,7 @@
             BlueprintIdentifier = "E30000000000000000000002"
             BuildableName = "MichaelCliOS.app"
             BlueprintName = "MichaelCliOS"
-            ReferencedContainer = "container:CrossPasteReplica.xcodeproj">
+            ReferencedContainer = "container:MichaelClip.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,7 +62,7 @@
             BlueprintIdentifier = "E30000000000000000000002"
             BuildableName = "MichaelCliOS.app"
             BlueprintName = "MichaelCliOS"
-            ReferencedContainer = "container:CrossPasteReplica.xcodeproj">
+            ReferencedContainer = "container:MichaelClip.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>
