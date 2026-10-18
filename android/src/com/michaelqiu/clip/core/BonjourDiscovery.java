@@ -1,6 +1,7 @@
 package com.michaelqiu.clip.core;
 
 import android.content.Context;
+import android.net.wifi.WifiManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Handler;
@@ -37,9 +38,9 @@ public final class BonjourDiscovery {
         public final int port;
         public final String appInstanceId;
 
-        DiscoveredDevice(String deviceId, String deviceName, String platformName,
-                         String platformArch, String platformVersion,
-                         String host, int port, String appInstanceId) {
+        public DiscoveredDevice(String deviceId, String deviceName, String platformName,
+                                String platformArch, String platformVersion,
+                                String host, int port, String appInstanceId) {
             this.deviceId = deviceId;
             this.deviceName = deviceName;
             this.platformName = platformName;
@@ -49,9 +50,17 @@ public final class BonjourDiscovery {
             this.port = port;
             this.appInstanceId = appInstanceId;
         }
+
+        /** Adapter over the broadcast fallback's device shape. */
+        public static DiscoveredDevice from(BroadcastDiscovery.DiscoveredDevice b) {
+            return new DiscoveredDevice(b.deviceId, b.deviceName, b.platformName,
+                    b.platformArch, b.platformVersion, b.host, b.port, b.appInstanceId);
+        }
     }
 
     private final NsdManager nsd;
+    private final WifiManager wifi;
+    private WifiManager.MulticastLock multicastLock;
     private final Listener listener;
     private final List<DiscoveredDevice> devices = new ArrayList<DiscoveredDevice>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -66,10 +75,13 @@ public final class BonjourDiscovery {
 
     public BonjourDiscovery(Context c, Listener l) {
         this.nsd = (NsdManager) c.getSystemService(Context.NSD_SERVICE);
+        this.wifi = (WifiManager) c.getApplicationContext()
+                .getSystemService(Context.WIFI_SERVICE);
         this.listener = l;
     }
 
     public void start() {
+        acquireMulticastLock();
         // Only tear down the listener, not the cached list: onServiceFound
         // re-announces every peer shortly after discovery starts.
         teardownListener();
@@ -134,9 +146,36 @@ public final class BonjourDiscovery {
 
     public void stop() {
         teardownListener();
+        releaseMulticastLock();
         synchronized (devices) { devices.clear(); }
         synchronized (pending) { pending.clear(); }
         publish();
+    }
+
+    /**
+     * NsdManager browsing needs to receive multicast traffic, and the Wi-Fi
+     * stack drops multicast packets by default to save power. Without this
+     * lock discovery starts but never reports any peer.
+     */
+    private void acquireMulticastLock() {
+        if (wifi == null || (multicastLock != null && multicastLock.isHeld())) return;
+        try {
+            multicastLock = wifi.createMulticastLock("michaelclip.discovery");
+            multicastLock.setReferenceCounted(true);
+            multicastLock.acquire();
+            Log.i(TAG, "multicast lock acquired");
+        } catch (Exception e) {
+            Log.w(TAG, "multicast lock failed", e);
+        }
+    }
+
+    private void releaseMulticastLock() {
+        if (multicastLock == null) return;
+        try {
+            if (multicastLock.isHeld()) multicastLock.release();
+        } catch (Exception ignored) {
+        }
+        multicastLock = null;
     }
 
     private void teardownListener() {

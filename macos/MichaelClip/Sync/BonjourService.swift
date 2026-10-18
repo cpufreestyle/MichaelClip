@@ -18,6 +18,11 @@ final class BonjourService: NSObject, ObservableObject {
     private var listener: NWListener?
     private var serverPort: Int = 0
 
+    /// Peers found over UDP because the system mDNS path yielded nothing.
+    /// Merged into `discovered` so the UI has one list to render.
+    private var broadcastPeers: [BroadcastDiscovery.BroadcastPeer] = []
+    private var broadcastObserver: NSObjectProtocol?
+
     struct DiscoveredDevice: Identifiable, Equatable {
         var id: String { endpoint.endpointInfo.deviceId }
         let endpoint: SyncInfo
@@ -72,12 +77,43 @@ final class BonjourService: NSObject, ObservableObject {
         }
         browser.start(queue: .main)
         self.browser = browser
+
+        // Fold in UDP peers as they arrive, so a device whose mDNS daemon is
+        // dead still shows up in the same list.
+        broadcastObserver = NotificationCenter.default.addObserver(
+            forName: .broadcastPeersChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.mergeBroadcastPeers()
+            }
+        }
+        mergeBroadcastPeers()
     }
 
     func stopBrowsing() {
         browser?.cancel()
         browser = nil
+        if let observer = broadcastObserver {
+            NotificationCenter.default.removeObserver(observer)
+            broadcastObserver = nil
+        }
+        broadcastPeers.removeAll()
         discovered.removeAll()
+    }
+
+    private func mergeBroadcastPeers() {
+        broadcastPeers = BroadcastDiscovery.shared.peers
+        for peer in broadcastPeers {
+            // mDNS already reported this device; keep the richer record.
+            if discovered.contains(where: { $0.endpoint.endpointInfo.deviceName == peer.name }) {
+                continue
+            }
+            let info = SyncInfo.placeholder(deviceName: peer.name, host: peer.host, port: Int(peer.port))
+            let device = DiscoveredDevice(endpoint: info, resolvedHost: peer.host, resolvedPort: Int(peer.port))
+            if !discovered.contains(where: { $0.id == device.id }) {
+                discovered.append(device)
+            }
+        }
     }
 
     private var resolvers: [String: NetService] = [:]

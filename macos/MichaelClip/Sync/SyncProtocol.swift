@@ -38,6 +38,30 @@ struct SyncInfo: Codable {
     let appInfo: SyncAppInfo
     let endpointInfo: SyncEndpointInfo
 
+    /// Minimal SyncInfo for a peer found over the UDP fallback, which carries
+    /// only a name and an address. Enough for the UI to list the device and
+    /// for pairing to target it.
+    static func placeholder(deviceName: String, host: String, port: Int) -> SyncInfo {
+        SyncInfo(
+            appInfo: SyncAppInfo(
+                appInstanceId: deviceName,
+                appVersion: "",
+                appRevision: "",
+                userName: "",
+                pairingVersion: 3
+            ),
+            endpointInfo: SyncEndpointInfo(
+                deviceId: deviceName,
+                deviceName: deviceName,
+                platform: SyncPlatform(name: "Unknown", arch: "", bitMode: 0, version: ""),
+                hostInfoList: [
+                    SyncHostInfo(networkPrefixLength: 24, hostAddress: host, lastSeen: 0)
+                ],
+                port: port
+            )
+        )
+    }
+
     static func local(port: Int) -> SyncInfo {
         SyncInfo(
             appInfo: SyncAppInfo(

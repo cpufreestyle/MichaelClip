@@ -19,6 +19,7 @@ import android.widget.Toast;
 
 import com.michaelqiu.clip.R;
 import com.michaelqiu.clip.core.BonjourDiscovery;
+import com.michaelqiu.clip.core.BroadcastDiscovery;
 import com.michaelqiu.clip.core.PairingClient;
 import com.michaelqiu.clip.core.SyncServer;
 
@@ -30,6 +31,8 @@ import java.util.List;
  * Lists the peers found over mDNS and offers pairing plus paste push.
  */
 public final class DevicesActivity extends Activity implements BonjourDiscovery.Listener {
+    /** NsdManager can be dead on some OEM builds; UDP broadcast covers that case. */
+    private BroadcastDiscovery broadcast;
     private BonjourDiscovery discovery;
     private final List<BonjourDiscovery.DiscoveredDevice> devices =
             new ArrayList<BonjourDiscovery.DiscoveredDevice>();
@@ -48,6 +51,33 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
 
         // Started in onStart: a reused Activity does not re-run onCreate.
         discovery = new BonjourDiscovery(this, this);
+        broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {
+            @Override
+            public void onBroadcastDevicesChanged(List<BroadcastDiscovery.DiscoveredDevice> list) {
+                mergeBroadcast(list);
+            }
+        });
+    }
+
+    /** Fold broadcast results into the same list the adapter renders. */
+    private void mergeBroadcast(final List<BroadcastDiscovery.DiscoveredDevice> list) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                for (BroadcastDiscovery.DiscoveredDevice b : list) {
+                    boolean present = false;
+                    for (BonjourDiscovery.DiscoveredDevice d : devices) {
+                        if (d.deviceName.equals(b.deviceName)) { present = true; break; }
+                    }
+                    if (!present) devices.add(toBonjour(b));
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+    }
+
+    private BonjourDiscovery.DiscoveredDevice toBonjour(BroadcastDiscovery.DiscoveredDevice b) {
+        return BonjourDiscovery.DiscoveredDevice.from(b);
     }
 
     @Override
@@ -71,6 +101,15 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             discovery = new BonjourDiscovery(this, this);
         }
         discovery.start();
+        if (broadcast == null) {
+            broadcast = new BroadcastDiscovery(this, new BroadcastDiscovery.Listener() {
+                @Override
+                public void onBroadcastDevicesChanged(List<BroadcastDiscovery.DiscoveredDevice> list) {
+                    mergeBroadcast(list);
+                }
+            });
+        }
+        broadcast.start();
     }
 
     @Override
@@ -78,6 +117,9 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
         super.onDestroy();
         if (discovery != null) {
             discovery.stop();
+        }
+        if (broadcast != null) {
+            broadcast.stop();
         }
     }
 

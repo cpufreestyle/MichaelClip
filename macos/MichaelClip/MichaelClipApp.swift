@@ -154,6 +154,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         BonjourService.shared.startAdvertising(port: SyncServer.shared.port)
         BonjourService.shared.startBrowsing()
+        // UDP fallback for peers whose mDNS daemon is unavailable (HyperOS).
+        BroadcastDiscovery.shared.start()
         PairingService.shared.start()
     }
 
