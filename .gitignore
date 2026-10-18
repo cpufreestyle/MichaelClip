@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.xcscmblueprint
+
+# Xcode build
+build/
+*.app
+*.dSYM
+*.ipa
+
+# Android build
+android/build/
+*.apk
+*.apk.idsig
+*.keystore
+local.properties
+
+# IDE
+.idea/
+*.iml

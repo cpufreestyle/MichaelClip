@@ -1,0 +1,468 @@
+import SwiftUI
+
+// MARK: - Settings screens, mirrors com.crosspaste.ui.settings.*
+// Uses NavigationSplitView so the sidebar/detail split behaves like a real
+// macOS two-pane settings window and never collapses when resized.
+
+struct SettingsContentView: View {
+    let scheme: ColorScheme
+    @State private var selection: SettingSection = .appearance
+
+    private enum SettingSection: String, CaseIterable, Identifiable {
+        case appearance = "appearance"
+        case pasteboard = "pasteboard"
+        case storage = "storage"
+        case network = "network"
+        case shortcut = "shortcut"
+        case extensionSection = "command"
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .appearance: return L10n.settingsAppearance
+            case .pasteboard: return L10n.settingsPasteboard
+            case .storage: return L10n.settingsStorage
+            case .network: return L10n.settingsNetwork
+            case .shortcut: return L10n.settingsShortcut
+            case .extensionSection: return L10n.settingsCli
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .appearance: return "paintbrush"
+            case .pasteboard: return "clipboard"
+            case .storage: return "externaldrive"
+            case .network: return "network"
+            case .shortcut: return "command"
+            case .extensionSection: return "terminal"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .appearance: return L10n.settingsAppearanceDesc
+            case .pasteboard: return L10n.settingsPasteboardDesc
+            case .storage: return L10n.settingsStorageDesc
+            case .network: return L10n.settingsNetworkDesc
+            case .shortcut: return L10n.settingsShortcutDesc
+            case .extensionSection: return L10n.settingsCliDesc
+            }
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sectionList
+                .frame(width: 220)
+                .frame(maxHeight: .infinity)
+                .background(Color.menuBackground(scheme))
+            Divider().overlay(Color.outlineVariant(scheme))
+            detailView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.pasteBackground(scheme))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var sectionList: some View {
+        ScrollView {
+            // A plain VStack, not LazyVStack: with only six rows the lazy
+            // variant measures to zero height inside an unbounded ScrollView
+            // and every row but the first collapses.
+            VStack(spacing: Spacing.tiny2X) {
+                ForEach(SettingSection.allCases) { section in
+                    Button {
+                        selection = section
+                    } label: {
+                        HStack(spacing: Spacing.small) {
+                            Image(systemName: section.icon)
+                                .font(.system(size: 14, weight: .regular))
+                                .foregroundStyle(selection == section ? Color.onPrimaryContainer(scheme) : Color.onSurface(scheme))
+                                .frame(width: 20, alignment: .center)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(section.title)
+                                    .font(AppFont.settingsItemTitle(scheme))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Text(section.subtitle)
+                                    .font(AppFont.propertyText(scheme))
+                                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(selection == section ? Color.onPrimaryContainer(scheme) : Color.onSurface(scheme))
+                        .padding(.horizontal, Spacing.small)
+                        .padding(.vertical, Spacing.small)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous)
+                                .fill(selection == section ? Color.selectedMenuBackground(scheme) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Spacing.tiny2X)
+        }
+        .padding(.vertical, Spacing.small)
+    }
+
+    @ViewBuilder
+    private var detailView: some View {
+        switch selection {
+        case .appearance: AppearanceSettingsDetail(scheme: scheme)
+        case .pasteboard: PasteboardSettingsDetail(scheme: scheme)
+        case .storage: StorageSettingsDetail(scheme: scheme)
+        case .network: NetworkSettingsDetail(scheme: scheme)
+        case .shortcut: ShortcutKeysDetail(scheme: scheme)
+        case .extensionSection: CliToolDetail(scheme: scheme)
+        }
+    }
+}
+
+// MARK: - Shared row, mirrors Settings_desktop.kt
+
+struct SettingsRow<Content: View>: View {
+    let title: String
+    let subtitle: String?
+    let scheme: ColorScheme
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Spacing.medium) {
+            // The title keeps only what it needs; everything else goes to the
+            // control. A Spacer here would compete with the control for the
+            // same width and clip segmented pickers.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(AppFont.settingsItemTitle(scheme))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(AppFont.propertyText(scheme))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+            }
+            .layoutPriority(0)
+            content
+                .layoutPriority(1)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, Spacing.large2X)
+        .padding(.vertical, Spacing.small)
+        .frame(minHeight: 44)
+    }
+}
+
+
+
+// MARK: - Appearance
+
+struct AppearanceSettingsDetail: View {
+    let scheme: ColorScheme
+    @StateObject private var theme = ThemeStore.shared
+    @StateObject private var language = LanguageStore.shared
+    @StateObject private var config = ConfigStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                SettingsRow(title: L10n.theme, subtitle: nil, scheme: scheme) {
+                    Picker("", selection: $theme.mode) {
+                        ForEach(ThemeMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.language, subtitle: nil, scheme: scheme) {
+                    Picker("", selection: $language.language) {
+                        ForEach(AppLanguage.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.searchWindowHeight, subtitle: nil, scheme: scheme) {
+                    HStack(spacing: Spacing.small) {
+                        Slider(value: Binding(
+                            get: { Double(config.config.searchWindowHeight) },
+                            set: { config.config.searchWindowHeight = Int($0) }
+                        ), in: 250...420, step: 1)
+                        Text("\(config.config.searchWindowHeight)")
+                            .font(AppFont.numberText(scheme))
+                            .frame(minWidth: 44, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 320)
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.showDockIcon, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.showDockIcon },
+                        set: {
+                            config.config.showDockIcon = $0
+                            // 立即套用：切换 Dock 图标可见性
+                            AppDelegate.shared?.applyActivationPolicy()
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableUrlPreview, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableUrlPreview },
+                        set: { config.config.enableUrlPreview = $0 }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                }
+            }
+            .padding(.vertical, Spacing.small)
+        }
+    }
+}
+
+// MARK: - Pasteboard
+
+struct PasteboardSettingsDetail: View {
+    let scheme: ColorScheme
+    @StateObject private var config = ConfigStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                SettingsRow(title: L10n.pasteboardListening, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enablePasteboardListening },
+                        set: { config.update(\.enablePasteboardListening, $0) }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.pastePrimaryTypeOnly, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.pastePrimaryTypeOnly },
+                        set: { config.config.pastePrimaryTypeOnly = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.maxNonFilePasteSize, subtitle: "maxNonFilePasteSize", scheme: scheme) {
+                    Stepper(value: Binding(
+                        get: { Int(config.config.maxNonFilePasteSize) },
+                        set: { config.config.maxNonFilePasteSize = Int64($0) }
+                    ), in: 1...64) {
+                        Text("\(config.config.maxNonFilePasteSize) MB")
+                            .font(AppFont.numberText(scheme))
+                    }
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableSoundEffect, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableSoundEffect },
+                        set: { config.config.enableSoundEffect = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableSyncText, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableSyncText },
+                        set: { config.config.enableSyncText = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+            }
+            .padding(.vertical, Spacing.small)
+        }
+    }
+}
+
+// MARK: - Storage
+
+struct StorageSettingsDetail: View {
+    let scheme: ColorScheme
+    @StateObject private var config = ConfigStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                SettingsRow(title: L10n.useDefaultStoragePath, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.useDefaultStoragePath },
+                        set: { config.config.useDefaultStoragePath = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.storagePath, subtitle: AppPaths.userData.path, scheme: scheme) {
+                    Text(AppPaths.userData.lastPathComponent)
+                        .font(AppFont.storePath(false))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.maxStorage, subtitle: "maxStorage", scheme: scheme) {
+                    Stepper(value: Binding(
+                        get: { Int(config.config.maxStorage) },
+                        set: { config.config.maxStorage = Int64($0) }
+                    ), in: 128...16384, step: 128) {
+                        Text("\(config.config.maxStorage) MB")
+                            .font(AppFont.numberText(scheme))
+                    }
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableExpirationCleanup, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableExpirationCleanup },
+                        set: { config.config.enableExpirationCleanup = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.cleanupPercentage, subtitle: nil, scheme: scheme) {
+                    Text("\(config.config.cleanupPercentage)%")
+                        .font(AppFont.numberText(scheme))
+                }
+            }
+            .padding(.vertical, Spacing.small)
+        }
+    }
+}
+
+// MARK: - Network
+
+struct NetworkSettingsDetail: View {
+    let scheme: ColorScheme
+    @StateObject private var config = ConfigStore.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                SettingsRow(title: L10n.port, subtitle: L10n.portAuto, scheme: scheme) {
+                    Text("\(config.config.port)")
+                        .font(AppFont.numberText(scheme))
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableDiscovery, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableDiscovery },
+                        set: { config.config.enableDiscovery = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.enableEncryptSync, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.enableEncryptSync },
+                        set: { config.config.enableEncryptSync = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.blacklist, subtitle: nil, scheme: scheme) {
+                    Text(config.config.blacklist)
+                        .font(AppFont.storePath(false))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                Divider().overlay(Color.outlineVariant(scheme))
+                SettingsRow(title: L10n.useManualProxy, subtitle: nil, scheme: scheme) {
+                    Toggle("", isOn: Binding(
+                        get: { config.config.useManualProxy },
+                        set: { config.config.useManualProxy = $0 }
+                    ))
+                    .toggleStyle(.switch).labelsHidden()
+                }
+                if config.config.useManualProxy {
+                    Divider().overlay(Color.outlineVariant(scheme))
+                    SettingsRow(title: L10n.proxyHost, subtitle: nil, scheme: scheme) {
+                        TextField("", text: Binding(
+                            get: { config.config.proxyHost },
+                            set: { config.config.proxyHost = $0 }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 160)
+                    }
+                    Divider().overlay(Color.outlineVariant(scheme))
+                    SettingsRow(title: L10n.proxyPort, subtitle: nil, scheme: scheme) {
+                        TextField("", text: Binding(
+                            get: { config.config.proxyPort },
+                            set: { config.config.proxyPort = $0 }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 80)
+                    }
+                }
+            }
+            .padding(.vertical, Spacing.small)
+        }
+    }
+}
+
+// MARK: - Shortcut keys
+
+struct ShortcutKeysDetail: View {
+    let scheme: ColorScheme
+
+    private let shortcuts: [(String, String)] = [
+        (L10n.showMain, "\u{2325}\u{2318}S"),
+        (L10n.showSearch, "\u{2325}\u{2318}O"),
+        (L10n.pasteAction, "\u{2325}\u{2318}/"),
+        (L10n.hideWindow, "Esc"),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(shortcuts, id: \.0) { key, value in
+                    SettingsRow(title: key, subtitle: nil, scheme: scheme) {
+                        Text(value)
+                            .font(AppFont.numberText(scheme))
+                            .padding(.horizontal, Spacing.small)
+                            .padding(.vertical, Spacing.tiny2X)
+                            .background(Color.surfaceVariant(scheme))
+                            .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny, style: .continuous))
+                    }
+                    Divider().overlay(Color.outlineVariant(scheme))
+                }
+            }
+            .padding(.vertical, Spacing.small)
+        }
+    }
+}
+
+// MARK: - CLI tool
+
+struct CliToolDetail: View {
+    let scheme: ColorScheme
+    @State private var installed = false
+
+    var body: some View {
+        VStack(spacing: Spacing.large) {
+            Image(systemName: "terminal")
+                .font(.system(size: 36))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+            Text(installed ? L10n.installed : L10n.notInstalled)
+                .font(AppFont.emptyScreenTips(scheme))
+                .foregroundStyle(Color.onSurface(scheme))
+            Button(installed ? L10n.uninstall : L10n.install) {
+                installed.toggle()
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+

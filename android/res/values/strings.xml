@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MichaelClip</string>
+    <string name="pasteboard">粘贴板</string>
+    <string name="devices">设备</string>
+    <string name="settings">设置</string>
+    <string name="about">关于</string>
+    <string name="search_pasteboard">搜索粘贴板</string>
+    <string name="clipboard_listening">剪贴板监听</string>
+    <string name="all_types">全部类型</string>
+    <string name="no_pasteboard_activity">暂无剪贴板活动</string>
+    <string name="unknown_source">未知</string>
+    <string name="type_text">文本</string>
+    <string name="type_url">链接</string>
+    <string name="type_html">网页</string>
+    <string name="type_file">文件</string>
+    <string name="type_image">图片</string>
+    <string name="type_rtf">富文本</string>
+    <string name="type_color">颜色</string>
+    <string name="this_device">本机</string>
+    <string name="no_devices_found">未发现设备</string>
+    <string name="discovery_hint">设备发现需要本地网络权限。请在 系统设置 > 应用 > MichaelClip > 权限 中允许本地网络，随后同一网络内运行 CrossPaste 的设备会自动出现在这里。</string>
+    <string name="no_connected_devices">无已连接设备</string>
+    <string name="listening_on">监听端口</string>
+    <string name="stopped">已停止</string>
+    <string name="pair">配对</string>
+    <string name="send_latest_paste">发送最新粘贴</string>
+    <string name="sending">发送中…</string>
+    <string name="sent">已发送</string>
+    <string name="nothing_to_send">无可发送内容</string>
+    <string name="pairing_code_hint">6 位配对码</string>
+    <string name="settings_appearance">外观设置</string>
+    <string name="settings_pasteboard">剪贴板设置</string>
+    <string name="settings_network">网络设置</string>
+    <string name="settings_about">关于</string>
+    <string name="theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="enable_monitoring">剪贴板监听</string>
+    <string name="enable_discovery">允许被发现</string>
+    <string name="port">端口</string>
+    <string name="version">版本</string>
+    <string name="copyright">© 2026 Michaelqiu. All rights reserved.</string>
+    <string name="tagline">跨设备剪贴板同步工具</string>
+</resources>
+

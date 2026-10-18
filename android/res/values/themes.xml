@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppUISize spacing scale: tiny6X .5 / tiny 8 / small 14 / medium 16 / xLarge 24 -->
+    <dimen name="space_tiny6x">0.5dp</dimen>
+    <dimen name="space_tiny4x">2dp</dimen>
+    <dimen name="space_tiny3x">4dp</dimen>
+    <dimen name="space_tiny2x">6dp</dimen>
+    <dimen name="space_tiny">8dp</dimen>
+    <dimen name="space_small3x">10dp</dimen>
+    <dimen name="space_small2x">12dp</dimen>
+    <dimen name="space_small">14dp</dimen>
+    <dimen name="space_medium">16dp</dimen>
+    <dimen name="space_large">18dp</dimen>
+    <dimen name="space_large2x">20dp</dimen>
+    <dimen name="space_xlarge">24dp</dimen>
+    <dimen name="space_xxlarge">32dp</dimen>
+    <!-- CornerRadius from the same scale -->
+    <dimen name="radius_tiny2x">6dp</dimen>
+    <dimen name="radius_tiny">8dp</dimen>
+    <dimen name="radius_small3x">10dp</dimen>
+    <dimen name="radius_small2x">12dp</dimen>
+    <dimen name="radius_small">14dp</dimen>
+    <dimen name="radius_medium">16dp</dimen>
+    <!-- Type -->
+    <dimen name="text_body">14sp</dimen>
+    <dimen name="text_body_large">16sp</dimen>
+    <dimen name="text_title">16sp</dimen>
+    <dimen name="text_caption">12sp</dimen>
+    <dimen name="text_empty_tips">22sp</dimen>
+    <!-- Component sizes -->
+    <dimen name="icon_box">32dp</dimen>
+    <dimen name="row_min_height">44dp</dimen>
+    <dimen name="search_bar_height">44dp</dimen>
+    <dimen name="side_menu_width">160dp</dimen>
+
+    <style name="Theme.MichaelClip" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/surface_container_low</item>
+        <item name="android:navigationBarColor">@color/surface_container_low</item>
+    </style>
+
+    <style name="Theme.MichaelClip.Splash" parent="Theme.MichaelClip">
+        <item name="android:windowBackground">@color/primary</item>
+    </style>
+</resources>
+

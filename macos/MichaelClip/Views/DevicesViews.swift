@@ -1,0 +1,310 @@
+import SwiftUI
+
+// MARK: - Devices screen, mirrors com.crosspaste.ui.devices.DevicesContentViewKt
+
+struct DevicesContentView: View {
+    let scheme: ColorScheme
+    @StateObject private var bonjour = BonjourService.shared
+    @StateObject private var server = SyncServer.shared
+    @StateObject private var pairing = PairingClient.shared
+    @State private var pushing = false
+    @State private var pushResult: String?
+
+
+
+    // Amber reads at 2.1:1 on white, which is invisible in light mode.
+    // A deep amber keeps the warning hue and stays above 4.5:1.
+    private var warningText: Color {
+        scheme == .dark ? Color(hex: "#FBBF24") : Color(hex: "#B45309")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(Color.outlineVariant(scheme))
+            if bonjour.discovered.isEmpty {
+                emptyState
+            } else {
+                list
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: Spacing.tiny2X) {
+            HStack {
+                Text(L10n.devices)
+                    .font(AppFont.settingsItemTitle(scheme))
+                    .foregroundStyle(Color.onSurface(scheme))
+                Spacer()
+                HStack(spacing: Spacing.tiny) {
+                    Circle()
+                        .fill(server.isRunning ? SemanticColorGroup.success(scheme).color : SemanticColorGroup.neutral(scheme).color)
+                        .frame(width: 8, height: 8)
+                    Text(server.isRunning ? (L10n.listeningOn + " " + String(server.port)) : L10n.stopped)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                Button {
+                    bonjour.startBrowsing()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.searchNearby)
+            }
+            HStack(spacing: Spacing.small2X) {
+                Text(L10n.thisDevice + ": " + DeviceIdentity.deviceName)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                Spacer()
+                Text("mDNS: " + (bonjour.isAdvertising ? L10n.mdnsAdvertising : (bonjour.advertiseError ?? L10n.mdnsNotStarted)))
+                    .font(AppFont.numberText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+            }
+            Group {
+                if bonjour.discovered.isEmpty {
+                    VStack(spacing: Spacing.small) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.system(size: 28))
+                            .foregroundStyle(warningText)
+                        Text(L10n.noDevicesFound)
+                            .font(AppFont.settingsItemTitle(scheme))
+                            .foregroundStyle(Color.onSurface(scheme))
+                        Text(L10n.discoveryHint)
+                            .font(AppFont.propertyText(scheme))
+                            .foregroundStyle(Color.onSurfaceVariant(scheme))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 380)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Text(L10n.browsing + " _crosspasteService._tcp … " + L10n.foundCount + " " + String(bonjour.discovered.count))
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        .padding(.horizontal, Spacing.large2X)
+                }
+            }
+            .padding(.horizontal, Spacing.large2X)
+            if let pushResult {
+                Text(pushResult)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(SemanticColorGroup.success(scheme).color)
+            }
+        }
+        .padding(.horizontal, Spacing.medium)
+        .padding(.vertical, Spacing.small)
+        .background(Color.topBackground(scheme))
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: Spacing.small) {
+                ForEach(bonjour.discovered) { device in
+                    DeviceCard(device: device, scheme: scheme, pairing: pairing)
+                }
+            }
+            .padding(Spacing.medium)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: Spacing.medium) {
+            Image(systemName: "display.2")
+                .font(.system(size: 40))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+            Text(L10n.noConnectedDevices)
+                .font(AppFont.emptyScreenTips(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct DeviceCard: View {
+    let device: BonjourService.DiscoveredDevice
+    let scheme: ColorScheme
+    @ObservedObject var pairing: PairingClient
+    @State private var sasCode: String = ""
+
+    @State private var pushing = false
+    @State private var lastResult: String?
+
+    private var host: String {
+        device.resolvedHost ?? device.endpoint.endpointInfo.hostInfoList.first?.hostAddress ?? "127.0.0.1"
+    }
+
+    private var port: Int {
+        device.resolvedPort != 0 ? device.resolvedPort : device.endpoint.endpointInfo.port
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.small) {
+            HStack(spacing: Spacing.small2X) {
+                Image(systemName: iconName(for: device.endpoint.endpointInfo.platform.name))
+                    .font(.system(size: 20))
+                    .foregroundStyle(IconColor.blue(scheme).color)
+                    .frame(width: 40, height: 40)
+                    .background(IconColor.blue(scheme).bgColor)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small2X, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.endpoint.endpointInfo.deviceName)
+                        .font(AppFont.sidePasteTitle(scheme))
+                    Text(device.endpoint.endpointInfo.platform.name + " · " + device.endpoint.endpointInfo.platform.arch + " · " + host + ":" + String(port))
+                        .font(AppFont.sidePasteTime(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Circle()
+                    .fill(SemanticColorGroup.success(scheme).color)
+                    .frame(width: 8, height: 8)
+            }
+
+            HStack(spacing: Spacing.small) {
+                TextField(L10n.pairingCodePlaceholder, text: $sasCode)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 110)
+                PairButton(sasCode: sasCode, pairing: pairing, host: host, port: port, scheme: scheme)
+
+                Button {
+                    pushLatestPaste()
+                } label: {
+                    Label(pushing ? L10n.sending : L10n.sendLatestPaste, systemImage: "paperplane")
+                        .font(AppFont.propertyText(scheme))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(pushing || pairing.status != "Trusted")
+
+                if let lastResult {
+                    Text(lastResult)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(Spacing.small2X)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfaceContainerLow(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small2X, style: .continuous))
+    }
+
+    private func iconName(for platform: String) -> String {
+        switch platform {
+        case "Macos": return "desktopcomputer"
+        case "Windows": return "pc"
+        case "Linux": return "terminal"
+        case "iPhone": return "iphone"
+        case "iPad": return "ipad"
+        case "Android": return "android"
+        default: return "display"
+        }
+    }
+
+
+    private func pushLatestPaste() {
+        guard let latest = PasteStore.shared.items.first else {
+            lastResult = L10n.nothingToSend
+            return
+        }
+        pushing = true
+        lastResult = nil
+        Task {
+            do {
+                try await SyncClient.pushPaste(latest, host: host, port: port)
+                await MainActor.run {
+                    pushing = false
+                    lastResult = L10n.sent
+                }
+            } catch {
+                await MainActor.run {
+                    pushing = false
+                    lastResult = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+
+// MARK: - Share screen, mirrors com.crosspaste.ui.Share + ShareContentViewKt
+
+struct ShareContentView: View {
+    let scheme: ColorScheme
+
+    var body: some View {
+        VStack(spacing: Spacing.large) {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 40))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+            Text(L10n.share)
+                .font(AppFont.emptyScreenTips(scheme))
+                .foregroundStyle(Color.onSurface(scheme))
+            Text(Brand.homepage)
+                .font(AppFont.pasteText(scheme))
+                .foregroundStyle(Color.important(scheme))
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - About screen, mirrors com.crosspaste.ui.About + AboutContentViewKt
+
+struct AboutContentView: View {
+    let scheme: ColorScheme
+    @StateObject private var theme = ThemeStore.shared
+
+    var body: some View {
+        VStack(spacing: Spacing.medium) {
+            Image(systemName: "appclip")
+                .font(.system(size: 56))
+                .foregroundStyle(Color.important(scheme))
+            Text(Brand.name)
+                .font(.system(size: 22, weight: .semibold))
+            Text(L10n.version + " \(Brand.versionString)")
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+            Text(Brand.copyright)
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+            Spacer()
+            Text(Brand.tagline)
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Spacing.xLarge)
+        }
+        .padding(.vertical, Spacing.xLarge)
+    }
+}
+
+// MARK: - Pair button, keeps the SAS input + action in one small type-checked view
+
+private struct PairButton: View {
+    let sasCode: String
+    @ObservedObject var pairing: PairingClient
+    let host: String
+    let port: Int
+    let scheme: ColorScheme
+
+    var body: some View {
+        Button {
+            Task {
+                do {
+                    try await PairingClient.shared.trust(host: host, port: port, token: sasCode)
+                } catch {
+                    // status/lastError already reflect the failure
+                }
+            }
+        } label: {
+            Label(L10n.pair, systemImage: "key")
+                .font(AppFont.propertyText(scheme))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(sasCode.count != 6 || pairing.status == "Trusted")
+    }
+}

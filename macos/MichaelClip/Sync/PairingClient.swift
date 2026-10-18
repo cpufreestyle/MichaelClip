@@ -1,0 +1,112 @@
+import Foundation
+
+// MARK: - Pairing client, mirrors com.crosspaste.net.clientapi.SyncClientApi.trust
+// Wire structs match com.crosspaste.dto.secure.*
+
+struct PairingRequestPayload: Encodable {
+    let signPublicKey: Data
+    let cryptPublicKey: Data
+    let token: Int
+    let timestamp: Int64
+}
+
+struct TrustRequestPayload: Encodable {
+    let pairingRequest: PairingRequestPayload
+    let signature: Data
+}
+
+struct KeyExchangePayload: Encodable {
+    let signPublicKey: Data
+    let cryptPublicKey: Data
+    let timestamp: Int64
+    let signature: Data
+}
+
+struct TrustConfirmPayload: Encodable {
+    let timestamp: Int64
+    let signature: Data
+}
+
+@MainActor
+final class PairingClient: ObservableObject {
+    static let shared = PairingClient()
+
+    @Published var status: String = "Not paired"
+    @Published var lastError: String?
+
+    private let identity = SecureIdentity.shared
+
+    // MARK: /sync/trust, mirrors SyncClientApi.trust
+
+    func trust(host: String, port: Int, token: String) async throws {
+        guard let tokenInt = Int(token), tokenInt > 0, String(tokenInt).count == 6 else {
+            status = "Waiting for code"
+            lastError = "Enter the 6-digit code shown by the other device"
+            throw SyncError.connectionFailed("invalid token")
+        }
+        let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+
+        let pairing = PairingRequestPayload(
+            signPublicKey: identity.signPublicKeyRAW,
+            cryptPublicKey: identity.cryptPublicKeyRAW,
+            token: tokenInt,
+            timestamp: timestamp
+        )
+
+        // Canonical payload: signPublicKey || cryptPublicKey || token || timestamp
+        var canonical = Data()
+        canonical.append(pairing.signPublicKey)
+        canonical.append(pairing.cryptPublicKey)
+        canonical.append(withUnsafeBytes(of: tokenInt.littleEndian) { Data($0) })
+        canonical.append(withUnsafeBytes(of: timestamp.littleEndian) { Data($0) })
+
+        let signature = try identity.sign(canonical)
+        let payload = TrustRequestPayload(pairingRequest: pairing, signature: signature)
+
+        let url = URL(string: "http://" + host + ":" + String(port) + "/sync/trust")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(payload)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SyncError.connectionFailed("no response")
+        }
+
+        let body = String(data: data, encoding: .utf8) ?? ""
+        if http.statusCode == 200 {
+            status = "Trusted"
+            lastError = nil
+        } else {
+            status = "Rejected"
+            lastError = "HTTP " + String(http.statusCode) + " " + body
+            throw SyncError.connectionFailed(lastError ?? "rejected")
+        }
+    }
+
+    // MARK: /sync/trust/v2/exchange, mirrors SyncClientApi.exchangeKeys
+
+    func exchangeKeys(host: String, port: Int) async throws {
+        let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let payload = KeyExchangePayload(
+            signPublicKey: identity.signPublicKeyRAW,
+            cryptPublicKey: identity.cryptPublicKeyRAW,
+            timestamp: timestamp,
+            signature: try identity.sign(identity.signPublicKeyRAW)
+        )
+
+        let url = URL(string: "http://" + host + ":" + String(port) + "/sync/trust/v2/exchange")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(payload)
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SyncError.connectionFailed("no response")
+        }
+        status = http.statusCode == 200 ? "Keys exchanged" : "Exchange rejected"
+    }
+}
+

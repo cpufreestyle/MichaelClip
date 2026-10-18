@@ -1,0 +1,302 @@
+import SwiftUI
+import AppKit
+
+// MARK: - App entry, mirrors com.crosspaste.CrossPaste.main + DesktopAppWindowManager
+// Windows are created with AppKit directly so the exact size and position from
+// DesktopAppSize.createAppSizeValue are honoured (SwiftUI's Window scene
+// applies its own autosave frame and ignores defaultSize when a frame exists).
+
+@main
+struct MichaelClipApp: App {
+    // 不能是 private 且未使用的：NSApplicationDelegateAdaptor 依赖这个属性
+    // 持有 delegate 对象。命名成 _appDelegate 的存储形式可确保引用存活，
+    // 否则 delegate 可能被释放，applicationShouldHandleReopen 等回调永不触发
+    // —— 表现就是双击桌面图标完全没反应。
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        // Both windows are opened programmatically by WindowManager, so the
+        // scene body is empty. Settings is a single scene-less app.
+        Settings {
+            EmptyView()
+        }
+    }
+}
+
+// MARK: - AppDelegate + window management, mirrors DesktopAppWindowManager
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Static handle so views can reach the window manager without casting
+    /// NSApp.delegate, which is a nonisolated property.
+    static var shared: AppDelegate?
+
+    override init() {
+        super.init()
+        // 显式挂到 NSApp.delegate：仅依赖 @NSApplicationDelegateAdaptor 时，
+        // applicationDidBecomeActive / applicationShouldHandleReopen 等回调在
+        // 部分环境下不会送达 —— 表现就是点 Dock 图标 App 激活了但窗口不出来。
+        NSApp.delegate = self
+    }
+
+    private var mainWindow: NSWindow?
+    private var searchWindow: NSWindow?
+    /// Width to restore when leaving Settings.
+    private var settingsReturnWidth: CGFloat?
+
+    /// Settings needs ~1000pt for its sidebar plus detail controls; the list
+    /// screens are comfortable at 700pt.
+    private let settingsWindowWidth: CGFloat = 1000
+
+    func applyWindowWidth(for screen: MainWindowModel.Screen) {
+        guard let w = mainWindow else { return }
+        let target: CGFloat = screen == .settings ? settingsWindowWidth : Layout.mainWindowSize.width
+        guard abs(w.frame.width - target) > 1 else { return }
+
+        if screen == .settings && settingsReturnWidth == nil {
+            settingsReturnWidth = w.frame.width
+        }
+
+        // Defer to the next turn of the main run loop: a SwiftUI Window scene
+        // re-imposes the hosting view's ideal size right after setFrame, so an
+        // immediate resize gets clobbered.
+        DispatchQueue.main.async {
+            var frame = w.frame
+            let delta = target - frame.width
+            frame.size.width = target
+            // Keep the top-left corner anchored (AppKit origins are bottom-left).
+            frame.origin.x -= delta
+            w.setFrame(frame, display: true, animate: true)
+        }
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AppDelegate.shared = self
+        applyActivationPolicy()
+
+        // Window first: if any of the services below throws, the user still
+        // gets a visible window instead of a silent no-op app.
+        showMain()
+
+        AppPaths.ensureAllExist()
+        TrayManager.shared.setup()
+        MainMenuManager.shared.build()
+        ShortcutListener.shared.start()
+        PasteboardService.shared.start()
+        startSync()
+        startWindowRestorePolling()
+    }
+
+    /// 窗口恢复的可靠机制。
+    /// 实测证明：在 SwiftUI + Settings scene + 沙箱 组合下，
+    /// applicationDidBecomeActive 与 NSWorkspace.didActivateApplicationNotification 都不能依赖。
+    /// 改用轮该：每 0.8s 检查「自身是否为前台 App 且主窗口不可见」，满足则拉起窗口。
+    /// 这样点 Dock 图标 / cmd+tab 切回都能把窗口带回来。
+    private func startWindowRestorePolling() {
+        Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let isFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.michaelqiu.clip"
+                if isFront, self.mainWindow?.isVisible != true {
+                    self.showMain()
+                }
+            }
+        }
+    }
+
+    /// 让设置里的「显示 Dock 图标」真正生效。
+    /// 之前 Info.plist 写死 LSUIElement=YES（accessory 策略），这个开关读了却没人用，
+    /// 用户既没有 Dock 图标可点，菜单栏 App 又会在最后一个窗口 orderOut 后终止 ——
+    /// 表现就是「双击桌面图标打不开」。现在按配置切换激活策略。
+    func applyActivationPolicy() {
+        let showDock = ConfigStore.shared.config.showDockIcon
+        NSApp.setActivationPolicy(showDock ? .regular : .accessory)
+    }
+
+    /// LSUIElement = agent app（无 Dock 图标）。App 已在运行时双击桌面图标，
+    /// macOS 发的是 reopen 事件而不是 launch；不实现这个方法，双击就毫无反应，
+    /// 用户看到的就是「点图标打不开」。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        NSLog("MichaelClip: applicationShouldHandleReopen flag=(flag)")
+        // 统一走 showMain：它能处理「窗口被 orderOut 隐藏」的情况，
+        // 直接 makeKeyAndOrderFront 对已隐藏的窗口无效。
+        showMain()
+        applyActivationPolicy()
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
+    /// 点 Dock 图标（或 cmd+tab 切回）时 macOS 发的是 activate，不是 reopen。
+    /// 只实现 applicationShouldHandleReopen 时，关掉窗口后再点 Dock 图标
+    /// App 只会被激活而窗口永远不会出来 —— 表现就是「打不开」。
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // 防级层：若此回调在某环境下能送达，也不会拖丢窗口恢复。
+        if mainWindow?.isVisible != true {
+            showMain()
+        }
+    }
+
+    // MARK: Sync, mirrors CrossPaste.startApplication
+
+    private func startSync() {
+        // The preferred port is the configured sync port; when it is taken
+        // (the real CrossPaste app owns 13129 on this machine) fall back to an
+        // ephemeral port so this instance can still serve and advertise.
+        do {
+            try SyncServer.shared.start(preferredPort: ConfigStore.shared.config.port)
+        } catch {
+            do {
+                try SyncServer.shared.start(preferredPort: 0)
+            } catch {
+                NSLog("MichaelClip: sync start failed: " + error.localizedDescription)
+                return
+            }
+        }
+
+        BonjourService.shared.startAdvertising(port: SyncServer.shared.port)
+        BonjourService.shared.startBrowsing()
+        PairingService.shared.start()
+    }
+
+    // MARK: Frame centring, mirrors DesktopAppSize.getMainWindowState (WindowPosition.Center)
+
+    /// 窗口是否完整落在某块屏幕内；不在就移回主屏中央。
+    /// 多屏环境下最小化再还原，窗口会停在 deminiaturize 前的坐标，
+    /// 而那个坐标可能在副屏或屏外，用户回到主屏就「找不到窗口」。
+    private static func ensureOnScreen(_ window: NSWindow) {
+        let frame = window.frame
+        let onSomeScreen = NSScreen.screens.contains { screen in
+            screen.frame.intersects(frame) &&
+            screen.frame.insetBy(dx: -frame.width / 2, dy: -frame.height / 2).contains(frame.origin)
+        }
+        guard !onSomeScreen else { return }
+        let primary = NSScreen.screens.min {
+            abs($0.frame.origin.x) + abs($0.frame.origin.y) <
+                abs($1.frame.origin.x) + abs($1.frame.origin.y)
+        } ?? NSScreen.screens[0]
+        let visible = primary.visibleFrame
+        window.setFrameOrigin(NSPoint(
+            x: visible.origin.x + (visible.width - frame.width) / 2,
+            y: visible.origin.y + (visible.height - frame.height) / 2
+        ))
+    }
+
+    private func centerFrame(_ size: NSSize) -> NSRect {
+        // Pick the screen that owns the menu bar (origin closest to 0,0),
+        // which is the one the user considers primary.
+        let screen = NSScreen.screens.min {
+            abs($0.frame.origin.x) + abs($0.frame.origin.y) <
+                abs($1.frame.origin.x) + abs($1.frame.origin.y)
+        } ?? NSScreen.screens[0]
+        let visible = screen.visibleFrame
+        let x = visible.origin.x + (visible.width - size.width) / 2
+        let y = visible.origin.y + (visible.height - size.height) / 2
+        return NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    }
+
+    // MARK: Main window, DesktopAppSize.mainWindowSize = 700 x 600
+
+    func showMain() {
+        // 只要窗口对象存在就复用它：被 orderOut 隐藏后 isVisible 为 false，
+        // 若按 isVisible 判断就会走到下面的创建分支，造出第二个窗口而旧窗口仍然
+        // 隐藏着 —— 用户看到的就是「双击图标打不开」。
+        if let mainWindow, mainWindow.contentView != nil {
+            mainWindow.makeKeyAndOrderFront(nil)
+            mainWindow.orderFrontRegardless()
+            // 最小化/隐藏期间窗口可能停在副屏或屏外（多屏环境下 deminiaturize
+            // 不重新定位）。检查是否落在任一屏幕内，不在就移回主屏中央。
+            Self.ensureOnScreen(mainWindow)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let size = NSSize(width: Layout.mainWindowSize.width, height: Layout.mainWindowSize.height)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = Brand.name
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = NSColor(Color.menuBackground(ThemeStore.shared.isDark ? .dark : .light))
+        window.contentView = NSHostingView(rootView: MainWindowContent())
+        window.setFrame(centerFrame(size), display: false)
+        window.minSize = NSSize(width: Layout.mainWindowSize.width, height: CGFloat(Layout.minSearchWindowHeight))
+        // maxSize 必须大于主屏可见区域：全屏（fullScreenPrimary）时窗口要长到整屏，
+        // 上限设得比屏幕小会把全屏效果吃掉。用屏幕 frame 动态取，避免写死数值在多屏上失效。
+        let primary = NSScreen.screens.min {
+            abs($0.frame.origin.x) + abs($0.frame.origin.y) <
+                abs($1.frame.origin.x) + abs($1.frame.origin.y)
+        } ?? NSScreen.screens[0]
+        window.maxSize = NSSize(width: primary.frame.width, height: primary.frame.height)
+        // macOS 只有把窗口标成 fullScreenPrimary，绿按钮才会变成「全屏」而不是「zoom」。
+        // 没有它时 AXFullScreenButton 不存在，用户找不到放大/全屏入口。
+        window.collectionBehavior = [.fullScreenPrimary]
+        // 关闭窗口时不要释放它：默认 isReleasedWhenClosed=true，关闭即 dealloc，
+        // 而 mainWindow 仍持有这个指针。下次 reopen -> showMain() 触达野指针，
+        // 在 objc_retain 上 SIGSEGV（表现为「双击图标打不开」且进程秒退）。
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        mainWindow = window
+        NSLog("showMain: mainWindow assigned, frame=\(window.frame)")
+    }
+
+    // MARK: Search window, height from AppConfig.searchWindowHeight
+
+    func showSearch() {
+        if let searchWindow, searchWindow.isVisible {
+            searchWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let width: CGFloat = 640
+        let height = CGFloat(SearchWindowModel.shared.height)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Search"
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = NSColor(Color.searchBackground(ThemeStore.shared.isDark ? .dark : .light))
+        window.contentView = NSHostingView(rootView: SearchWindowContent())
+        window.setFrame(centerFrame(NSSize(width: width, height: height)), display: false)
+        window.minSize = NSSize(width: width, height: CGFloat(Layout.minSearchWindowHeight))
+        window.maxSize = NSSize(width: width, height: CGFloat(Layout.maxSearchWindowHeight))
+        // 同上：关闭不释放，避免 searchWindow 变野指针
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        searchWindow = window
+    }
+
+    func hideWindows() {
+        mainWindow?.orderOut(nil)
+        searchWindow?.orderOut(nil)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}
+
+// MARK: - Window opener used by menus, tray and shortcuts
+
+@MainActor
+enum WindowOpener {
+    static func show(_ id: String) {
+        guard let delegate = NSApp.delegate as? AppDelegate else { return }
+        switch id {
+        case "main": delegate.showMain()
+        case "search": delegate.showSearch()
+        default: break
+        }
+    }
+}
+
