@@ -50,4 +50,5 @@ macos/MichaelClip/Brand.swift 与 android/AndroidManifest.xml。
 - docs/architecture.md
 - docs/sync-protocol.md
 - macos/README.md
+- [HANDOVER.md](HANDOVER.md) — 交接文档：已验证功能、已知问题、设计决策、下一步
 
