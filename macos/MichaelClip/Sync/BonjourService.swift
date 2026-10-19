@@ -1,6 +1,8 @@
 import Foundation
 import Network
 
+private let mcCRLF = "\r\n"
+
 // MARK: - mDNS discovery, mirrors DesktopPasteBonjourService
 // Advertises and browses _crosspasteService._tcp.local. The same service type
 // the Kotlin app registers, so real CrossPaste instances show up here and this
@@ -136,6 +138,10 @@ final class BonjourService: NSObject, ObservableObject {
                 resolvers[name] = resolver
             }
             resolvers[name]?.resolve(withTimeout: 5)
+            // The TXT route needs NetService to resolve, which does not
+            // always call back on iOS. Fetch the info over the connection
+            // NWBrowser already resolved for us, so the device still shows up.
+            fetchViaConnection(result)
         }
 
         // Drop devices that disappeared from the browse results.
@@ -188,5 +194,45 @@ extension BonjourService: NetServiceDelegate {
     }
 
     nonisolated func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {}
-}
 
+    /// Asks the peer directly for its SyncInfo over the connection the
+    /// browser already resolved. Used as a fallback when the TXT record
+    /// route does not complete, which happens on iOS.
+    private nonisolated func fetchViaConnection(_ result: NWBrowser.Result) {
+        let conn = NWConnection(to: result.endpoint, using: .tcp)
+        conn.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                self?.requestSyncInfo(conn, name: Self.name(of: result))
+            }
+        }
+        conn.start(queue: .main)
+    }
+
+    private nonisolated static func name(of result: NWBrowser.Result) -> String {
+        if case .service(let name, _, _, _) = result.endpoint { return name }
+        return ""
+    }
+
+    private nonisolated func requestSyncInfo(_ conn: NWConnection, name: String) {
+        guard !name.isEmpty else { conn.cancel(); return }
+        let body = "GET /sync/syncInfo HTTP/1.1" + mcCRLF
+            + "Host: " + name + mcCRLF
+            + "Connection: close" + mcCRLF + mcCRLF
+        conn.send(content: Data(body.utf8), completion: .contentProcessed { _ in
+            conn.receiveMessage { [weak self] data, _, _, _ in
+                defer { conn.cancel() }
+                guard let self, let data else { return }
+                guard let info = try? JSONDecoder().decode(SyncInfo.self, from: data) else { return }
+                Task { @MainActor in
+                    let host = conn.currentPath?.remoteEndpoint.debugDescription ?? name
+                    let device = DiscoveredDevice(endpoint: info, resolvedHost: host, resolvedPort: Int(info.endpointInfo.port))
+                    if let idx = self.discovered.firstIndex(where: { $0.id == device.id }) {
+                        self.discovered[idx] = device
+                    } else {
+                        self.discovered.append(device)
+                    }
+                }
+            }
+        })
+    }
+}

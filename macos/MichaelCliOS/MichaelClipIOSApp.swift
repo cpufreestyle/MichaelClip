@@ -25,9 +25,27 @@ struct MichaelClipIOSApp: App {
 // MARK: - Root tab container, mirrors the iOS navigation graph
 
 struct ContentView: View {
+    /// Reads the -tab launch argument once, so the default for
+    /// selection can use it.
+    private static let initialTabValue: Tab = {
+        let args = ProcessInfo.processInfo.arguments
+        if let idx = args.firstIndex(of: "-tab"), idx + 1 < args.count {
+            return Tab(rawValue: args[idx + 1]) ?? .pasteboard
+        }
+        return .pasteboard
+    }()
     @StateObject private var theme = ThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selection: Tab = .pasteboard
+    @State private var selection: Tab = ContentView.initialTabValue
+
+    /// Deep link handler, kept so a URL can also switch tabs.
+    private func handleURL(_ url: URL) {
+        if let tab = Tab(rawValue: url.host ?? "") { selection = tab }
+    }
+
+    /// Switches tabs from a plain button, so the device screen is reachable
+    /// without a URL scheme registered in Info.plist.
+    private func showTab(_ tab: Tab) { selection = tab }
 
     private enum Tab: String, CaseIterable, Identifiable {
         case pasteboard = "pasteboard"
@@ -85,6 +103,7 @@ struct ContentView: View {
             .tag(Tab.about)
         }
         .tint(Color.important(scheme))
+        .onOpenURL(perform: handleURL)
     }
 }
 
@@ -106,18 +125,42 @@ struct IOSPasteboardView: View {
         return items
     }
 
+    /// One filter capsule. Selected state is carried by colour and
+    /// weight rather than a border, matching the macOS chips.
+    private func typeChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(selected ? Color.onPrimary(scheme) : Color.onSurfaceVariant(scheme))
+                .padding(.horizontal, Spacing.medium)
+                .padding(.vertical, Spacing.tiny)
+                .background(selected ? Color.primary(scheme) : Color.surfaceContainerLow(scheme))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         List {
             Section {
-                Picker("", selection: $selectedType) {
-                    Text(L10n.allTypes).tag(PasteType?.none)
-                    ForEach(PasteType.allCases, id: \.self) { type in
-                        if type != .invalid {
-                            Text(type.displayName).tag(PasteType?.some(type))
+                // A segmented control squeezes every label down to an
+                // ellipsis once there are more than a few types, so the
+                // filters scroll horizontally as capsules instead.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.small) {
+                        typeChip(L10n.allTypes, selected: selectedType == nil) {
+                            selectedType = nil
+                        }
+                        ForEach(PasteType.allCases, id: \.self) { type in
+                            if type != .invalid {
+                                typeChip(type.displayName, selected: selectedType == type) {
+                                    selectedType = type
+                                }
+                            }
                         }
                     }
+                    .padding(.vertical, Spacing.tiny)
                 }
-                .pickerStyle(.segmented)
                 .listRowBackground(Color.surfaceContainerLow(scheme))
             }
 
@@ -235,11 +278,11 @@ private struct IOSPasteCard: View {
 
 struct IOSDevicesView: View {
     let scheme: ColorScheme
-    @State private var devices: [SyncDevice] = []
+    @StateObject private var bonjour = BonjourService.shared
 
     var body: some View {
         List {
-            if devices.isEmpty {
+            if bonjour.discovered.isEmpty {
                 Section {
                     VStack(spacing: Spacing.medium) {
                         Image(systemName: "display.2")
@@ -255,7 +298,7 @@ struct IOSDevicesView: View {
                 }
             } else {
                 Section {
-                    ForEach(devices) { device in
+                    ForEach(bonjour.discovered) { device in
                         HStack(spacing: Spacing.small2X) {
                             Image(systemName: "desktopcomputer")
                                 .font(.system(size: 16))
@@ -264,15 +307,15 @@ struct IOSDevicesView: View {
                                 .background(IconColor.blue(scheme).bgColor)
                                 .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(device.deviceName)
+                                Text(device.endpoint.endpointInfo.deviceName)
                                     .font(AppFont.detailPasteText(scheme))
-                                Text("\(device.platformName) · :\(device.port)")
+                                Text(device.endpoint.endpointInfo.platform.name + " · :" + String(device.resolvedPort != 0 ? device.resolvedPort : device.endpoint.endpointInfo.port))
                                     .font(AppFont.sidePasteTime(scheme))
                                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                             }
                             Spacer(minLength: 0)
                             Circle()
-                                .fill(device.connectState == 1 ? SemanticColorGroup.success(scheme).color : SemanticColorGroup.neutral(scheme).color)
+                                .fill(SemanticColorGroup.success(scheme).color)
                                 .frame(width: 8, height: 8)
                         }
                         .listRowBackground(Color.pasteBackground(scheme))
@@ -285,6 +328,8 @@ struct IOSDevicesView: View {
         .background(Color.pasteBackground(scheme))
         .navigationTitle("Devices")
         .toolbarBackground(Color.topBackground(scheme), for: .navigationBar)
+        .onAppear { bonjour.startBrowsing() }
+        .onDisappear { bonjour.stopBrowsing() }
     }
 }
 

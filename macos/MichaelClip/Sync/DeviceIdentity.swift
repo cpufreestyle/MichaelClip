@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Device identity, mirrors com.crosspaste.utils.DesktopDeviceUtils
 
