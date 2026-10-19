@@ -83,6 +83,12 @@ final class BonjourService: NSObject, ObservableObject {
                 self?.handleBrowseResults(results)
             }
         }
+        // Browser state tells us whether mDNS is running at all, which is the
+        // difference between "no peers" and "discovery never started".
+        browser.stateUpdateHandler = { state in
+            NSLog("MichaelClip: browser state \(state)")
+        }
+        // Peer connection attempts are the other place discovery can fail.
         browser.start(queue: .main)
         self.browser = browser
 
@@ -209,6 +215,7 @@ extension BonjourService: NetServiceDelegate {
         conn.stateUpdateHandler = { [weak self] state in
             if case .ready = state {
                 self?.requestSyncInfo(conn, name: Self.name(of: result))
+            } else if case .failed(let error) = state {
             }
         }
         conn.start(queue: .main)

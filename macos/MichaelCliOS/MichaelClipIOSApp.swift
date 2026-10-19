@@ -34,6 +34,7 @@ struct ContentView: View {
         }
         return .pasteboard
     }()
+
     @StateObject private var theme = ThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var selection: Tab = ContentView.initialTabValue
@@ -104,6 +105,9 @@ struct ContentView: View {
         }
         .tint(Color.important(scheme))
         .onOpenURL(perform: handleURL)
+        // Watch the clipboard so copied text reaches the list, the same role
+        // PasteboardService plays on macOS.
+        .task { IOSPasteboardService.shared.startListening() }
     }
 }
 
@@ -141,6 +145,7 @@ struct IOSPasteboardView: View {
     }
 
     var body: some View {
+        // Opening a peer from the environment variable replaces the row tap.
         List {
             Section {
                 // A segmented control squeezes every label down to an
@@ -279,7 +284,6 @@ private struct IOSPasteCard: View {
 struct IOSDevicesView: View {
     let scheme: ColorScheme
     @StateObject private var bonjour = BonjourService.shared
-
     var body: some View {
         List {
             if bonjour.discovered.isEmpty {
@@ -334,9 +338,12 @@ struct IOSDevicesView: View {
         .navigationDestination(for: BonjourService.DiscoveredDevice.self) { device in
             IOSDeviceDetailView(scheme: scheme, device: device)
         }
-        .onAppear { bonjour.startBrowsing() }
+        .onAppear {
+            bonjour.startBrowsing()
+        }
         .onDisappear { bonjour.stopBrowsing() }
     }
+
 }
 
 // MARK: - Settings, mirrors the iOS settings screen from the App Store shots
@@ -495,8 +502,6 @@ struct IOSAboutView: View {
     }
 }
 
-
-import Foundation
 
 // MARK: - Device detail, mirrors the macOS device card
 // Pairs with the peer by submitting the code shown on its own screen, then
