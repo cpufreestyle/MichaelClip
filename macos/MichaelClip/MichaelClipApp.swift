@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 // MARK: - App entry, mirrors com.crosspaste.CrossPaste.main + DesktopAppWindowManager
 // Windows are created with AppKit directly so the exact size and position from
@@ -27,6 +28,7 @@ struct MichaelClipApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var cancellables = Set<AnyCancellable>()
     /// Static handle so views can reach the window manager without casting
     /// NSApp.delegate, which is a nonisolated property.
     static var shared: AppDelegate?
@@ -137,7 +139,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Sync, mirrors CrossPaste.startApplication
 
+    /// Re-advertises over mDNS whenever the sync server's real port becomes
+    /// known. The listener resolves its port asynchronously, and it differs
+    /// from the configured one when the preferred port was busy, so
+    /// advertising before that point publishes a stale value.
+    private func observeServerPort() {
+        SyncServer.shared.$port
+            .removeDuplicates()
+            .sink { [self] port in
+                guard port != 0 else { return }
+                BonjourService.shared.startAdvertising(port: port)
+            }
+            .store(in: &cancellables)
+        // A published value only emits on change, so a port that was already
+        // resolved before we subscribed never arrives. Advertise it now.
+        let current = SyncServer.shared.port
+        if current != 0 {
+            BonjourService.shared.startAdvertising(port: current)
+        }
+    }
+
     private func startSync() {
+        // Subscribe before starting so the first port change is not missed.
+        observeServerPort()
         // The preferred port is the configured sync port; when it is taken
         // (the real CrossPaste app owns 13129 on this machine) fall back to an
         // ephemeral port so this instance can still serve and advertise.
@@ -152,7 +176,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        BonjourService.shared.startAdvertising(port: SyncServer.shared.port)
         BonjourService.shared.startBrowsing()
         // UDP fallback for peers whose mDNS daemon is unavailable (HyperOS).
         BroadcastDiscovery.shared.start()

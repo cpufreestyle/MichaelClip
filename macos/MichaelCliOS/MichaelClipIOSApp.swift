@@ -309,7 +309,8 @@ struct IOSDevicesView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(device.endpoint.endpointInfo.deviceName)
                                     .font(AppFont.detailPasteText(scheme))
-                                Text(device.endpoint.endpointInfo.platform.name + " · :" + String(device.resolvedPort != 0 ? device.resolvedPort : device.endpoint.endpointInfo.port))
+                                Text(device.endpoint.endpointInfo.platform.name + " · :"
+                                    + String(device.endpoint.endpointInfo.port))
                                     .font(AppFont.sidePasteTime(scheme))
                                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                             }

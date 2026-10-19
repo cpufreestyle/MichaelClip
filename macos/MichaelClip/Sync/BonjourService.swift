@@ -222,9 +222,22 @@ extension BonjourService: NetServiceDelegate {
             conn.receiveMessage { [weak self] data, _, _, _ in
                 defer { conn.cancel() }
                 guard let self, let data else { return }
-                guard let info = try? JSONDecoder().decode(SyncInfo.self, from: data) else { return }
+                // The reply is a whole HTTP response; strip the header block
+                // before handing the body to the decoder.
+                let raw = String(decoding: data, as: UTF8.self)
+                guard let separator = raw.range(of: mcCRLF + mcCRLF) else {
+                    return
+                }
+                let bodyText = String(raw[separator.upperBound...])
+                guard let bodyData = bodyText.data(using: .utf8),
+                      let info = try? JSONDecoder().decode(SyncInfo.self, from: bodyData)
+                else {
+                    return
+                }
                 Task { @MainActor in
-                    let host = conn.currentPath?.remoteEndpoint.debugDescription ?? name
+                    // Take the address the peer reported about itself; the
+                    // connection's remote endpoint is an ephemeral port.
+                    let host = info.endpointInfo.hostInfoList.first?.hostAddress ?? name
                     let device = DiscoveredDevice(endpoint: info, resolvedHost: host, resolvedPort: Int(info.endpointInfo.port))
                     if let idx = self.discovered.firstIndex(where: { $0.id == device.id }) {
                         self.discovered[idx] = device

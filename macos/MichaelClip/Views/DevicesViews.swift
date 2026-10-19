@@ -206,7 +206,9 @@ private struct DeviceCard: View {
     }
 
     private var port: Int {
-        device.resolvedPort != 0 ? device.resolvedPort : device.endpoint.endpointInfo.port
+        // The port the peer advertises, not the ephemeral local port of the
+        // connection we happened to open.
+        device.endpoint.endpointInfo.port
     }
 
     var body: some View {
