@@ -84,6 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainMenuManager.shared.build()
         ShortcutListener.shared.start()
         PasteboardService.shared.start()
+        // Captured pastes belong in the same store the UI reads from, and the
+        // store persists them. Without this the collector's own array is the
+        // only place a copied item ever lands.
+        PasteboardService.shared.onChange = { data in
+            PasteStore.shared.add(data)
+        }
         startSync()
         startWindowRestorePolling()
     }

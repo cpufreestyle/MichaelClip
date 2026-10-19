@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Paste data model, mirrors com.crosspaste.paste.PasteData / PasteItem / PasteType
 
-enum PasteType: Int, CaseIterable {
+enum PasteType: Int, CaseIterable, Codable {
     case invalid = -1
     case text = 0
     case url = 1
@@ -65,7 +65,7 @@ enum PasteType: Int, CaseIterable {
     }
 }
 
-struct PasteItem: Identifiable {
+struct PasteItem: Identifiable, Codable {
     var id: String { hash }
     let hash: String
     let size: Int64
@@ -127,7 +127,7 @@ struct PasteItem: Identifiable {
     }
 }
 
-struct FileInfoTree: Identifiable {
+struct FileInfoTree: Identifiable, Codable {
     var id: String { name }
     let name: String
     let type: String
@@ -135,7 +135,7 @@ struct FileInfoTree: Identifiable {
     let hash: String
 }
 
-struct PasteData: Identifiable {
+struct PasteData: Identifiable, Codable {
     let id: Int64
     let appInstanceId: String
     var favorite: Bool

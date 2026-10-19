@@ -270,6 +270,8 @@ final class PasteInbox: ObservableObject {
             remote: true
         )
         received.insert(data, at: 0)
+        // The pasteboard list is what the user sees, so a push lands there too.
+        PasteStore.shared.add(data)
     }
 
     func pullListJSON() -> Data? {

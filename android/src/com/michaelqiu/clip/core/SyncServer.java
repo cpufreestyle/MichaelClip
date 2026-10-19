@@ -220,6 +220,9 @@ public final class SyncServer {
                 d.createTime = o.optLong("createTime", System.currentTimeMillis());
                 d.remote = true;
                 synchronized (inbox) { inbox.add(0, d); }
+                // The pasteboard list is what the user sees, so a push lands
+                // there too and survives a restart.
+                PasteStore.get(AppContext.get()).add(d);
             } catch (Exception ignored) {}
             return "\"ok\"";
         }

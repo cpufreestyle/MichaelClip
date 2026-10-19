@@ -29,6 +29,7 @@ import com.michaelqiu.clip.R;
 import com.michaelqiu.clip.core.ClipboardStore;
 import com.michaelqiu.clip.core.PasteData;
 import com.michaelqiu.clip.core.PasteItem;
+import com.michaelqiu.clip.core.PasteStore;
 import com.michaelqiu.clip.core.PasteType;
 import com.michaelqiu.clip.core.SyncServer;
 
@@ -65,7 +66,9 @@ public final class MainActivity extends Activity {
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        all.add(0, new PasteData(System.currentTimeMillis(), item, item.type()));
+                        PasteStore.get(MainActivity.this).add(
+                                new PasteData(System.currentTimeMillis(), item, item.type()));
+                        reloadFromStore();
                         applyFilter();
                     }
                 });
@@ -251,7 +254,15 @@ public final class MainActivity extends Activity {
         chips.addView(chip, lp);
     }
 
+    /** Pulls the persisted list back into the adapter's source. */
+    private void reloadFromStore() {
+        all.clear();
+        all.addAll(PasteStore.get(this).all());
+    }
+
     private void applyFilter() {
+        all.clear();
+        all.addAll(PasteStore.get(this).all());
         shown.clear();
         String q = search.getText().toString().toLowerCase(Locale.US).trim();
         for (PasteData d : all) {

@@ -18,20 +18,61 @@ final class PasteStore: ObservableObject {
     @Published var items: [PasteData] = []
     @Published var selectedType: PasteType?
 
+    /// Where captured and received pastes live between launches.
+    private static let storeFile: URL = {
+        AppPaths.userData.appendingPathComponent("pastes.json")
+    }()
+
     private init() {
         reload()
     }
 
     func reload() {
-        items = SampleData.shared.items
+        items = load() ?? SampleData.shared.items
         if let selectedType {
             items = items.filter { $0.type == selectedType }
         }
     }
 
+    /// Adds a captured or received paste at the top and persists the list.
+    func add(_ item: PasteData) {
+        // A capture and a received push can describe the same content within a
+        // second of each other. Without this the list fills with duplicates.
+        if let first = items.first,
+           first.hash == item.hash,
+           abs(first.createTime - item.createTime) < 2000 {
+            return
+        }
+        items.insert(item, at: 0)
+        save()
+    }
+
+    /// Drops every stored paste and the file backing it.
+    func clear() {
+        items.removeAll()
+        try? FileManager.default.removeItem(at: Self.storeFile)
+    }
+
+    private func save() {
+        AppPaths.ensureAllExist()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(items) else { return }
+        try? data.write(to: Self.storeFile, options: .atomic)
+    }
+
+    private func load() -> [PasteData]? {
+        guard let data = try? Data(contentsOf: Self.storeFile),
+              let decoded = try? JSONDecoder().decode([PasteData].self, from: data),
+              !decoded.isEmpty
+        else { return nil }
+        return decoded
+    }
+
     func toggleFavorite(_ item: PasteData) {
         guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[idx].favorite.toggle()
+        save()
     }
 }
 

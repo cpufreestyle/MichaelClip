@@ -13,6 +13,7 @@ final class IOSPasteboardService: ObservableObject {
 
     private var timer: Timer?
     private var lastHash: String = ""
+    private var pendingIgnore: String?
     private let pollInterval: TimeInterval = 1.0
 
     private init() {}
@@ -40,8 +41,8 @@ final class IOSPasteboardService: ObservableObject {
         guard hash != lastHash else { return }
         lastHash = hash
         // Skip a change this app made itself.
-        if let pendingIgnore, pendingIgnore == hash {
-            pendingIgnore = nil
+        if let pending = pendingIgnore, pending == hash {
+            self.pendingIgnore = nil
             return
         }
         if let item = current() {
@@ -56,7 +57,6 @@ final class IOSPasteboardService: ObservableObject {
         pendingIgnore = currentHash()
     }
 
-    private var pendingIgnore: String?
 
     /// Adds a freshly copied item to the shared store so the list shows it.
     func capture(_ item: PasteItem) {
@@ -76,7 +76,7 @@ final class IOSPasteboardService: ObservableObject {
             pasteState: 1,
             remote: false
         )
-        PasteStore.shared.items.insert(data, at: 0)
+        PasteStore.shared.add(data)
     }
 
     /// A hash of the clipboard text, so copying the same string twice does
