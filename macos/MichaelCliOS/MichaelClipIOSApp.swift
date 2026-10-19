@@ -299,25 +299,27 @@ struct IOSDevicesView: View {
             } else {
                 Section {
                     ForEach(bonjour.discovered) { device in
-                        HStack(spacing: Spacing.small2X) {
-                            Image(systemName: "desktopcomputer")
-                                .font(.system(size: 16))
-                                .foregroundStyle(IconColor.blue(scheme).color)
-                                .frame(width: 36, height: 36)
-                                .background(IconColor.blue(scheme).bgColor)
-                                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(device.endpoint.endpointInfo.deviceName)
-                                    .font(AppFont.detailPasteText(scheme))
-                                Text(device.endpoint.endpointInfo.platform.name + " · :"
-                                    + String(device.endpoint.endpointInfo.port))
-                                    .font(AppFont.sidePasteTime(scheme))
-                                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        NavigationLink(value: device) {
+                            HStack(spacing: Spacing.small2X) {
+                                Image(systemName: "desktopcomputer")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(IconColor.blue(scheme).color)
+                                    .frame(width: 36, height: 36)
+                                    .background(IconColor.blue(scheme).bgColor)
+                                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(device.endpoint.endpointInfo.deviceName)
+                                        .font(AppFont.detailPasteText(scheme))
+                                    Text(device.endpoint.endpointInfo.platform.name + " · :"
+                                        + String(device.endpoint.endpointInfo.port))
+                                        .font(AppFont.sidePasteTime(scheme))
+                                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                                }
+                                Spacer(minLength: 0)
+                                Circle()
+                                    .fill(SemanticColorGroup.success(scheme).color)
+                                    .frame(width: 8, height: 8)
                             }
-                            Spacer(minLength: 0)
-                            Circle()
-                                .fill(SemanticColorGroup.success(scheme).color)
-                                .frame(width: 8, height: 8)
                         }
                         .listRowBackground(Color.pasteBackground(scheme))
                     }
@@ -329,6 +331,9 @@ struct IOSDevicesView: View {
         .background(Color.pasteBackground(scheme))
         .navigationTitle("Devices")
         .toolbarBackground(Color.topBackground(scheme), for: .navigationBar)
+        .navigationDestination(for: BonjourService.DiscoveredDevice.self) { device in
+            IOSDeviceDetailView(scheme: scheme, device: device)
+        }
         .onAppear { bonjour.startBrowsing() }
         .onDisappear { bonjour.stopBrowsing() }
     }
@@ -490,3 +495,122 @@ struct IOSAboutView: View {
     }
 }
 
+
+import Foundation
+
+// MARK: - Device detail, mirrors the macOS device card
+// Pairs with the peer by submitting the code shown on its own screen, then
+// pushes the newest local paste to it.
+struct IOSDeviceDetailView: View {
+    let scheme: ColorScheme
+    let device: BonjourService.DiscoveredDevice
+    @StateObject private var pairing = PairingClient.shared
+    @State private var code = ""
+    @State private var result: String?
+    @State private var pushing = false
+
+    private var host: String {
+        device.resolvedHost ?? device.endpoint.endpointInfo.hostInfoList.first?.hostAddress ?? "127.0.0.1"
+    }
+
+    private var port: Int {
+        device.endpoint.endpointInfo.port
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text(L10n.thisDevice)
+                    Spacer()
+                    Text(DeviceIdentity.deviceName)
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                HStack {
+                    Text(L10n.address)
+                    Spacer()
+                    Text(host + ":" + String(port))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+            } header: {
+                Text(device.endpoint.endpointInfo.deviceName)
+            }
+
+            Section {
+                HStack {
+                    Text(L10n.pairingCodePlaceholder)
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    Spacer()
+                    TextField("000000", text: $code)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 120)
+                }
+                Button(L10n.pair) {
+                    pair()
+                }
+                .disabled(code.count != 6 || pairing.status == "Trusted")
+            }
+
+            Section {
+                Button {
+                    push()
+                } label: {
+                    HStack {
+                        Image(systemName: "paperplane")
+                        Text(L10n.sendLatestPaste)
+                    }
+                }
+                .disabled(pushing || pairing.status != "Trusted")
+            }
+
+            if let result {
+                Section {
+                    Text(result)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+            }
+        }
+        .navigationTitle(device.endpoint.endpointInfo.deviceName)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func pair() {
+        Task {
+            do {
+                try await pairing.trust(host: host, port: port, token: code)
+                result = L10n.paired
+                // Remember the address so the peer stays reachable when
+                // discovery is not.
+                KnownPeers.record(KnownPeers.Peer(
+                    deviceId: host,
+                    deviceName: device.endpoint.endpointInfo.deviceName,
+                    host: host,
+                    port: port,
+                    appInstanceId: device.endpoint.appInfo.appInstanceId
+                ))
+            } catch {
+                result = error.localizedDescription
+            }
+        }
+    }
+
+    private func push() {
+        guard let latest = PasteStore.shared.items.first else {
+            result = L10n.nothingToSend
+            return
+        }
+        pushing = true
+        result = nil
+        Task {
+            do {
+                try await SyncClient.pushPaste(latest, host: host, port: port)
+                result = L10n.sent
+            } catch {
+                result = error.localizedDescription
+            }
+            pushing = false
+        }
+    }
+}

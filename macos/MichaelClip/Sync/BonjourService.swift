@@ -25,7 +25,7 @@ final class BonjourService: NSObject, ObservableObject {
     private var broadcastPeers: [BroadcastDiscovery.BroadcastPeer] = []
     private var broadcastObserver: NSObjectProtocol?
 
-    struct DiscoveredDevice: Identifiable, Equatable {
+    struct DiscoveredDevice: Identifiable, Equatable, Hashable {
         var id: String { endpoint.endpointInfo.deviceId }
         let endpoint: SyncInfo
         let resolvedHost: String?
@@ -33,6 +33,12 @@ final class BonjourService: NSObject, ObservableObject {
 
         static func == (lhs: DiscoveredDevice, rhs: DiscoveredDevice) -> Bool {
             lhs.id == rhs.id && lhs.resolvedHost == rhs.resolvedHost
+        }
+
+        // SyncInfo is not Hashable, so hash on the identity we already compare.
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(id)
+            hasher.combine(resolvedHost)
         }
     }
 
