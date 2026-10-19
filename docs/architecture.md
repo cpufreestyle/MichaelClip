@@ -32,9 +32,21 @@ MichaelClip 是三端剪贴板同步工具：
 | ui/MainActivity | 主界面：中文 UI、搜索过滤、类型胶囊 |
 | ui/DevicesActivity | 设备发现与配对 |
 
+## iOS 端模块
+
+| 模块 | 职责 |
+|------|------|
+| MichaelClipIOSApp | App 入口、Tab 导航 |
+| IOSPasteboardView | 剪贴板列表：搜索、类型胶囊（横向滚动） |
+| IOSDevicesView | 设备发现列表，行点击进详情 |
+| IOSDeviceDetailView | 配对码输入、配对、推送最新粘贴 |
+| IOSSettingsView | 主题、剪贴板开关、端口、版本 |
+| IOSPasteboardService | UIPasteboard 轮询（md5 去重 + 自身写入标记） |
 ## 平台差异
 
 - macOS 通过 Bonjour（NetService 广播 + NWBrowser 浏览）自动发现设备
 - Android 用固定端口 13129 + 前台服务，需 FOREGROUND_SERVICE_DATA_SYNC 权限
-- iOS 端仅展示与手动同步，功能弱于 macOS/Android 端
+- iOS 只做客户端，不跑 sync server；Info.plist 必须声明 NSBonjourServices
+  才能浏览 Bonjour，否则 browser 以 -65555 NoAuth 静默失败
+- macOS 剪贴板用 NSPasteboard.changeCount，iOS 用轮询 md5
 

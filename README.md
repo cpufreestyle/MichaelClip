@@ -21,6 +21,15 @@ michaelclip/
 cd "/Users/a1-6/MichaelClip/macos"
 xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClip -destination 'platform=macOS' build
 ```
+### iOS 模拟器 / 真机
+
+```bash
+# 模拟器
+xcodebuild -project MichaelClip.xcodeproj -scheme MichaelCliOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+
+# 真机（需要自动生成 provisioning profile）
+xcodebuild -project MichaelClip.xcodeproj -scheme MichaelCliOS -allowProvisioningUpdates -destination 'generic/platform=iOS' build
+```
 
 ### Android
 
@@ -33,7 +42,7 @@ cd "/Users/a1-6/MichaelClip/android"
 产物为 `android/build/michaelclip.apk`。需要本机已安装 Android SDK build-tools 36.0.0
 与 android-36 platform，JDK 用 Homebrew openjdk 27（脚本自动处理）。
 
-两端均已在本机验证构建通过（2026-10-18）。
+三端均已在本机真机验证通过（2026-10-20）。
 
 ## 品牌与标识
 
