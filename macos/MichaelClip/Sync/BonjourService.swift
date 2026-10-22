@@ -45,6 +45,11 @@ final class BonjourService: NSObject, ObservableObject {
     // MARK: Advertise, mirrors DesktopPasteBonjourService.start()
 
     func startAdvertising(port: Int) {
+#if os(watchOS)
+        // watchOS has no NetService, so a watch cannot advertise itself.
+        advertiseError = nil
+        isAdvertising = false
+#else
         stopAdvertising()
         serverPort = port
 
@@ -63,15 +68,22 @@ final class BonjourService: NSObject, ObservableObject {
             isAdvertising = false
             advertiseError = error.localizedDescription
         }
+#endif
     }
 
     func stopAdvertising() {
+#if os(watchOS)
+        isAdvertising = false
+#else
         advertiser?.stop()
         advertiser = nil
         isAdvertising = false
+#endif
     }
 
+#if !os(watchOS)
     private var advertiser: NetService?
+#endif
 
     // MARK: Browse, mirrors DesktopServiceListener
 
@@ -130,7 +142,9 @@ final class BonjourService: NSObject, ObservableObject {
         }
     }
 
+#if !os(watchOS)
     private var resolvers: [String: NetService] = [:]
+#endif
 
     private func handleBrowseResults(_ results: Set<NWBrowser.Result>) {
         NSLog("MichaelClip: browse results = \(results.count)")
@@ -144,12 +158,14 @@ final class BonjourService: NSObject, ObservableObject {
 
             seen.insert(name)
 
+#if !os(watchOS)
             if resolvers[name] == nil {
                 let resolver = NetService(domain: domain, type: type, name: name)
                 resolver.delegate = self
                 resolvers[name] = resolver
             }
             resolvers[name]?.resolve(withTimeout: 5)
+#endif
             // The TXT route needs NetService to resolve, which does not
             // always call back on iOS. Fetch the info over the connection
             // NWBrowser already resolved for us, so the device still shows up.
@@ -157,11 +173,13 @@ final class BonjourService: NSObject, ObservableObject {
         }
 
         // Drop devices that disappeared from the browse results.
+#if !os(watchOS)
         for (name, resolver) in resolvers where !seen.contains(name) {
             resolver.stop()
             resolvers.removeValue(forKey: name)
             discovered.removeAll { $0.name == name }
         }
+#endif
     }
 }
 
@@ -171,6 +189,7 @@ private extension BonjourService.DiscoveredDevice {
     var name: String { endpoint.endpointInfo.deviceName }
 }
 
+#if !os(watchOS)
 extension BonjourService: NetServiceDelegate {
     nonisolated func netServiceDidPublish(_ sender: NetService) {
         Task { @MainActor in
@@ -191,7 +210,7 @@ extension BonjourService: NetServiceDelegate {
 
         Task { @MainActor in
             guard let info = try? SyncTXTRecord.parse(record) else { return }
-            let host = sender.hostName ?? info.endpointInfo.hostInfoList.first?.hostAddress
+            let host = info.endpointInfo.pickBestHost() ?? sender.hostName
             let device = BonjourService.DiscoveredDevice(
                 endpoint: info,
                 resolvedHost: host,
@@ -206,11 +225,14 @@ extension BonjourService: NetServiceDelegate {
     }
 
     nonisolated func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {}
+}
+#endif
 
-    /// Asks the peer directly for its SyncInfo over the connection the
-    /// browser already resolved. Used as a fallback when the TXT record
-    /// route does not complete, which happens on iOS.
-    private nonisolated func fetchViaConnection(_ result: NWBrowser.Result) {
+/// Asks the peer directly for its SyncInfo over the connection the
+/// browser already resolved. Used as a fallback when the TXT record
+/// route does not complete, which happens on iOS.
+private extension BonjourService {
+    nonisolated func fetchViaConnection(_ result: NWBrowser.Result) {
         let conn = NWConnection(to: result.endpoint, using: .tcp)
         conn.stateUpdateHandler = { [weak self] state in
             if case .ready = state {
@@ -250,7 +272,7 @@ extension BonjourService: NetServiceDelegate {
                 Task { @MainActor in
                     // Take the address the peer reported about itself; the
                     // connection's remote endpoint is an ephemeral port.
-                    let host = info.endpointInfo.hostInfoList.first?.hostAddress ?? name
+                    let host = info.endpointInfo.pickBestHost() ?? name
                     let device = DiscoveredDevice(endpoint: info, resolvedHost: host, resolvedPort: Int(info.endpointInfo.port))
                     if let idx = self.discovered.firstIndex(where: { $0.id == device.id }) {
                         self.discovered[idx] = device

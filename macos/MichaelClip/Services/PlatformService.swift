@@ -1,4 +1,7 @@
 import Foundation
+#if os(watchOS)
+import WatchKit
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -18,6 +21,16 @@ struct PlatformInfo {
         arch: "aarch64",
         bitMode: 64,
         version: ProcessInfo.processInfo.operatingSystemVersionString
+    )
+    #elseif os(watchOS)
+    // watchOS reports the same UIDevice family as iOS, so the branch below
+    // would name it "iPhone". Keep the wire value distinct so peers can tell
+    // a watch apart from a phone.
+    static let current = PlatformInfo(
+        name: "Watch",
+        arch: "aarch64",
+        bitMode: 64,
+        version: WKInterfaceDevice.current().systemVersion
     )
     #else
     static let current = PlatformInfo(
@@ -39,6 +52,7 @@ struct PlatformInfo {
     static let ipad = "iPad"
     static let android = "Android"
     static let harmony = "Harmony"
+    static let watch = "Watch"
     static let chromeExtension = "Chrome Extension"
     static let unknownOS = "Unknown"
 }

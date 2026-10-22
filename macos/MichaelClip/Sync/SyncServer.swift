@@ -272,6 +272,9 @@ final class PasteInbox: ObservableObject {
         received.insert(data, at: 0)
         // The pasteboard list is what the user sees, so a push lands there too.
         PasteStore.shared.add(data)
+        if ConfigStore.shared.config.enableClipboardRelay {
+            PasteboardService.shared.writeToClipboard(item)
+        }
     }
 
     func pullListJSON() -> Data? {

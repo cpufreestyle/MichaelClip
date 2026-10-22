@@ -1,4 +1,7 @@
 import Foundation
+#if os(watchOS)
+import WatchKit
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -28,6 +31,8 @@ enum DeviceIdentity {
     static var deviceName: String {
         #if os(macOS)
         return Host.current().localizedName ?? "Mac"
+        #elseif os(watchOS)
+        return WKInterfaceDevice.current().name
         #else
         return UIDevice.current.name
         #endif

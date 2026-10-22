@@ -37,6 +37,7 @@ struct ContentView: View {
 
     @StateObject private var theme = ThemeStore.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection: Tab = ContentView.initialTabValue
 
     /// Deep link handler, kept so a URL can also switch tabs.
@@ -105,9 +106,20 @@ struct ContentView: View {
         }
         .tint(Color.important(scheme))
         .onOpenURL(perform: handleURL)
-        // Watch the clipboard so copied text reaches the list, the same role
-        // PasteboardService plays on macOS.
+        // Record the clipboard as seen so a later check can tell what changed.
         .task { IOSPasteboardService.shared.startListening() }
+        // Stop polling in the background: iOS restricts pasteboard reads
+        // there, and the timer kept the app awake for no benefit.
+        .onChange(of: scenePhase) { phase in
+            // Reading the board raises the system paste banner, so the check
+            // happens only when the user is actually looking at the app.
+            // The service stays armed across the background: a stopped
+            // service would make `checkNow` a no-op for the rest of the
+            // session, and the user would see the refresh button die.
+            if phase == .active {
+                IOSPasteboardService.shared.checkNow()
+            }
+        }
     }
 }
 
@@ -202,6 +214,12 @@ struct IOSPasteboardView: View {
                         .toggleStyle(.switch)
                         .scaleEffect(0.8)
                     }
+                    // Mirrors the macOS switch, which drives the service
+                    // directly. Without this the toggle only wrote a config
+                    // value nobody read.
+                    .onChange(of: config.config.enablePasteboardListening) { on in
+                        IOSPasteboardService.shared.setEnabled(on)
+                    }
                     .font(AppFont.propertyText(scheme))
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                 }
@@ -212,6 +230,16 @@ struct IOSPasteboardView: View {
         .background(Color.pasteBackground(scheme))
         .navigationTitle("Pasteboard")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L10n.searchPasteboard)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    IOSPasteboardService.shared.checkNow()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help(L10n.readClipboardNow)
+            }
+        }
         .toolbarBackground(Color.topBackground(scheme), for: .navigationBar)
     }
 }
@@ -367,19 +395,22 @@ struct IOSSettingsView: View {
             }
 
             Section {
-                settingsRow("pasteboard_listening", binding: Binding(
+                settingsRow(L10n.pasteboardListening, binding: Binding(
                     get: { config.config.enablePasteboardListening },
                     set: { config.update(\.enablePasteboardListening, $0) }))
+                    .onChange(of: config.config.enablePasteboardListening) { on in
+                        IOSPasteboardService.shared.setEnabled(on)
+                    }
                 Divider().overlay(Color.outlineVariant(scheme))
-                settingsRow("enableSyncText", binding: Binding(
+                settingsRow(L10n.enableSyncText, binding: Binding(
                     get: { config.config.enableSyncText },
                     set: { config.config.enableSyncText = $0 }))
                 Divider().overlay(Color.outlineVariant(scheme))
-                settingsRow("enableSyncImage", binding: Binding(
+                settingsRow(L10n.enableSyncImage, binding: Binding(
                     get: { config.config.enableSyncImage },
                     set: { config.config.enableSyncImage = $0 }))
                 Divider().overlay(Color.outlineVariant(scheme))
-                settingsRow("enableSyncFile", binding: Binding(
+                settingsRow(L10n.enableSyncFile, binding: Binding(
                     get: { config.config.enableSyncFile },
                     set: { config.config.enableSyncFile = $0 }))
             } header: {
@@ -396,11 +427,11 @@ struct IOSSettingsView: View {
                 }
                 .listRowBackground(Color.surfaceContainerLow(scheme))
                 Divider().overlay(Color.outlineVariant(scheme))
-                settingsRow("enableEncryptSync", binding: Binding(
+                settingsRow(L10n.enableEncryptSync, binding: Binding(
                     get: { config.config.enableEncryptSync },
                     set: { config.config.enableEncryptSync = $0 }))
                 Divider().overlay(Color.outlineVariant(scheme))
-                settingsRow("enableDiscovery", binding: Binding(
+                settingsRow(L10n.enableDiscovery, binding: Binding(
                     get: { config.config.enableDiscovery },
                     set: { config.config.enableDiscovery = $0 }))
             } header: {
@@ -515,7 +546,7 @@ struct IOSDeviceDetailView: View {
     @State private var pushing = false
 
     private var host: String {
-        device.resolvedHost ?? device.endpoint.endpointInfo.hostInfoList.first?.hostAddress ?? "127.0.0.1"
+        device.resolvedHost ?? device.endpoint.endpointInfo.pickBestHost() ?? "127.0.0.1"
     }
 
     private var port: Int {

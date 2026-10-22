@@ -41,6 +41,13 @@ final class PasteboardService: ObservableObject {
         collect()
     }
 
+    /// Writes an item to the system clipboard and suppresses re-collecting it.
+    func writeToClipboard(_ item: PasteItem) {
+        item.write(to: pasteboard)
+        lastChangeCount = pasteboard.changeCount
+        NSLog("writeToClipboard: wrote to system clipboard, updated changeCount to \(lastChangeCount)")
+    }
+
     /// Mirrors PasteCollector: builds a PasteData from the current NSPasteboard contents.
     func collect() {
         guard let item = PasteItem.from(pasteboard: pasteboard) else { return }
@@ -139,8 +146,8 @@ extension PasteItem {
     }
 
     func write(to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
         if let fileURL = firstFileURL, let img = NSImage(contentsOf: fileURL) {
-            pasteboard.clearContents()
             pasteboard.writeObjects([img])
             return
         }

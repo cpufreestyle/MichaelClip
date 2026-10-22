@@ -1,9 +1,17 @@
 import Foundation
+
+// watchOS exposes no pasteboard API at all, so the whole read path is
+// compiled out there and the service stays a no-op.
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // MARK: - Pasteboard service, mirrors com.crosspaste.paste.MacosPasteboardService
-// iOS exposes no changeCount before 16.0 and no Carbon hotkey, so this polls
-// a hash of the clipboard text instead.
+// iOS has no changeCount and no pasteboard-changed notification for copies
+// made by other apps. Polling is the usual workaround, but every read of
+// UIPasteboard.general raises the system "pasted from" banner, so a timer
+// makes that banner flicker. This checks on the moments the user expects
+// instead: when the app comes to the foreground, and on demand.
 
 @MainActor
 final class IOSPasteboardService: ObservableObject {
@@ -11,36 +19,48 @@ final class IOSPasteboardService: ObservableObject {
 
     @Published var isListening: Bool = false
 
-    private var timer: Timer?
     private var lastHash: String = ""
     private var pendingIgnore: String?
-    private let pollInterval: TimeInterval = 1.0
 
     private init() {}
 
+    /// Records the current clipboard as seen, without capturing it.
+    /// Idempotent, so re-entering the foreground never re-arms the service.
     func startListening() {
-        guard timer == nil else { return }
         lastHash = currentHash()
-        timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.poll()
-            }
-        }
         isListening = true
     }
 
     func stopListening() {
-        timer?.invalidate()
-        timer = nil
         isListening = false
     }
 
-    private func poll() {
+    /// Whether a check would be allowed right now. Listening follows the
+    /// user's switch, so a disabled clipboard stays unread even when the
+    /// user asks for a refresh.
+    var isEnabled: Bool {
+        ConfigStore.shared.config.enablePasteboardListening
+    }
+
+    /// Re-arms after the user turns listening back on. Without this the
+    /// switch had no effect: `startListening` only ever runs once, from the
+    /// `.task` at launch, so toggling it off left a stale hash behind.
+    func setEnabled(_ enabled: Bool) {
+        ConfigStore.shared.update(\.enablePasteboardListening, enabled)
+        if enabled {
+            startListening()
+        } else {
+            stopListening()
+        }
+    }
+
+    /// Captures whatever is on the clipboard now. Called when the app
+    /// becomes active and when the user asks for a refresh.
+    func checkNow() {
         guard isListening else { return }
         let hash = currentHash()
         guard hash != lastHash else { return }
         lastHash = hash
-        // Skip a change this app made itself.
         if let pending = pendingIgnore, pending == hash {
             self.pendingIgnore = nil
             return
@@ -50,16 +70,14 @@ final class IOSPasteboardService: ObservableObject {
         }
     }
 
-    /// Marks the current clipboard as written by this app so the next poll
-    /// ignores it. Without this the app captures its own writes, and a paste
-    /// received from a peer would show up as a new local copy.
+    /// Marks the current clipboard as written by this app so the next check
+    /// ignores it. Without this the app captures its own writes, and a
+    /// paste received from a peer would show up as a new local copy.
     func ignoreNextChange() {
         pendingIgnore = currentHash()
     }
 
-
-    /// Adds a freshly copied item to the shared store so the list shows it.
-    func capture(_ item: PasteItem) {
+    private func capture(_ item: PasteItem) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let type: PasteType = item.url != nil ? .url : .text
         let data = PasteData(
@@ -82,12 +100,17 @@ final class IOSPasteboardService: ObservableObject {
     /// A hash of the clipboard text, so copying the same string twice does
     /// not create a duplicate row.
     private func currentHash() -> String {
+        #if canImport(UIKit) && !os(watchOS)
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return "" }
         return md5(text)
+        #else
+        return ""
+        #endif
     }
 
     /// The clipboard as a PasteItem, or nil when it holds no text.
     func current() -> PasteItem? {
+        #if canImport(UIKit) && !os(watchOS)
         guard let text = UIPasteboard.general.string, !text.isEmpty else { return nil }
         var item = PasteItem(hash: md5(text), size: Int64(text.utf8.count), extraInfo: [:])
         if text.hasPrefix("http://") || text.hasPrefix("https://") {
@@ -96,5 +119,8 @@ final class IOSPasteboardService: ObservableObject {
             item.text = text
         }
         return item
+        #else
+        return nil
+        #endif
     }
 }

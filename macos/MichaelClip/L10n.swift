@@ -103,6 +103,8 @@ enum L10n {
     static var nothingToSend: String { tr("Nothing to send", "无可发送内容") }
     static var pairingCodePlaceholder: String { tr("6-digit code", "6 位配对码") }
     static var pairedDevices: String { tr("Paired devices", "已配对设备") }
+    static var copied: String { tr("Copied", "已复制") }
+    static var readClipboardNow: String { tr("Read clipboard now", "立即读取剪贴板") }
     static var address: String { tr("Address", "地址") }
     static var paired: String { tr("Paired", "已配对") }
     static var searchNearby: String { tr("Search for nearby devices", "搜索附近设备") }
@@ -127,6 +129,8 @@ enum L10n {
     static var pastePrimaryTypeOnly: String { tr("Paste Primary Type Only", "仅粘贴主类型") }
     static var maxNonFilePasteSize: String { tr("Non-file Size Limit", "非文件大小上限") }
     static var enableSyncText: String { tr("Sync Text", "同步文本") }
+    static var enableSyncImage: String { tr("Sync Images", "同步图片") }
+    static var enableSyncFile: String { tr("Sync Files", "同步文件") }
     static var useDefaultStoragePath: String { tr("Use Default Storage Path", "使用默认存储路径") }
     static var storagePath: String { tr("Storage Path", "存储路径") }
     static var maxStorage: String { tr("Max Storage", "存储上限") }

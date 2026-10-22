@@ -32,6 +32,46 @@ struct SyncEndpointInfo: Codable {
     let platform: SyncPlatform
     let hostInfoList: [SyncHostInfo]
     let port: Int
+
+    /// Selects the best reachable host address on the local network.
+    /// Prefers matching the local subnet (e.g. 192.168.1.x), then common LAN prefixes,
+    /// avoiding cellular or virtual carrier interfaces.
+    func pickBestHost() -> String? {
+        let ips = hostInfoList.map(\.hostAddress)
+        guard !ips.isEmpty else { return nil }
+
+        let localIPs = NetworkInfo.localHostInfoList().map(\.hostAddress)
+        for localIP in localIPs {
+            let parts = localIP.split(separator: ".")
+            if parts.count == 4 {
+                let subnet = parts.prefix(3).joined(separator: ".") + "."
+                if let match = ips.first(where: { $0.hasPrefix(subnet) }) {
+                    return match
+                }
+            }
+        }
+
+        if let match = ips.first(where: { $0.hasPrefix("192.168.") }) {
+            return match
+        }
+
+        if let match = ips.first(where: {
+            guard $0.hasPrefix("172.") else { return false }
+            let parts = $0.split(separator: ".")
+            if parts.count > 1, let second = Int(parts[1]), second >= 16 && second <= 31 {
+                return true
+            }
+            return false
+        }) {
+            return match
+        }
+
+        if let match = ips.first(where: { $0.hasPrefix("10.") }) {
+            return match
+        }
+
+        return ips.first
+    }
 }
 
 struct SyncInfo: Codable {

@@ -202,7 +202,7 @@ private struct DeviceCard: View {
     @State private var lastResult: String?
 
     private var host: String {
-        device.resolvedHost ?? device.endpoint.endpointInfo.hostInfoList.first?.hostAddress ?? "127.0.0.1"
+        device.resolvedHost ?? device.endpoint.endpointInfo.pickBestHost() ?? "127.0.0.1"
     }
 
     private var port: Int {

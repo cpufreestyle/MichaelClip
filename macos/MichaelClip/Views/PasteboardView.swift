@@ -143,6 +143,8 @@ private struct FilterChip: View {
 private struct PasteCard: View {
     let item: PasteData
     let scheme: ColorScheme
+    @State private var isHovered = false
+    @State private var justCopied = false
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.small) {
@@ -158,7 +160,15 @@ private struct PasteCard: View {
                     .lineLimit(1)
             }
             Spacer(minLength: Spacing.tiny)
-            if item.favorite {
+            if justCopied {
+                Text(L10n.copied)
+                    .font(AppFont.sidePasteTime(scheme))
+                    .foregroundStyle(SemanticColorGroup.success(scheme).color)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(SemanticColorGroup.success(scheme).color.opacity(0.12))
+                    .clipShape(Capsule())
+            } else if item.favorite {
                 Image(systemName: "star.fill")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.important(scheme))
@@ -166,7 +176,20 @@ private struct PasteCard: View {
         }
         .padding(.horizontal, Spacing.large2X)
         .padding(.vertical, Spacing.small)
+        .background(isHovered ? Color.surfaceContainerLow(scheme) : Color.clear)
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            PasteboardService.shared.writeToClipboard(item.pasteAppearItem)
+            withAnimation(.easeInOut(duration: 0.2)) {
+                justCopied = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    justCopied = false
+                }
+            }
+        }
     }
 
     private var icon: some View {
