@@ -15,8 +15,15 @@ func md5(_ string: String) -> String {
 final class PasteStore: ObservableObject {
     static let shared = PasteStore()
 
-    @Published var items: [PasteData] = []
-    @Published var selectedType: PasteType?
+    @Published private(set) var items: [PasteData] = []
+    @Published var selectedType: PasteType? {
+        didSet {
+            applyFilter()
+        }
+    }
+
+    private var allItems: [PasteData] = []
+    private static let maxItems = 500
 
     /// Where captured and received pastes live between launches.
     private static let storeFile: URL = {
@@ -28,9 +35,15 @@ final class PasteStore: ObservableObject {
     }
 
     func reload() {
-        items = load() ?? SampleData.shared.items
+        allItems = load() ?? SampleData.shared.items
+        applyFilter()
+    }
+
+    private func applyFilter() {
         if let selectedType {
-            items = items.filter { $0.type == selectedType }
+            items = allItems.filter { $0.type == selectedType }
+        } else {
+            items = allItems
         }
     }
 
@@ -38,17 +51,22 @@ final class PasteStore: ObservableObject {
     func add(_ item: PasteData) {
         // A capture and a received push can describe the same content within a
         // second of each other. Without this the list fills with duplicates.
-        if let first = items.first,
+        if let first = allItems.first,
            first.hash == item.hash,
            abs(first.createTime - item.createTime) < 2000 {
             return
         }
-        items.insert(item, at: 0)
+        allItems.insert(item, at: 0)
+        while allItems.count > Self.maxItems {
+            allItems.removeLast()
+        }
+        applyFilter()
         save()
     }
 
     /// Drops every stored paste and the file backing it.
     func clear() {
+        allItems.removeAll()
         items.removeAll()
         try? FileManager.default.removeItem(at: Self.storeFile)
     }
@@ -57,21 +75,21 @@ final class PasteStore: ObservableObject {
         AppPaths.ensureAllExist()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(items) else { return }
+        guard let data = try? encoder.encode(allItems) else { return }
         try? data.write(to: Self.storeFile, options: .atomic)
     }
 
     private func load() -> [PasteData]? {
         guard let data = try? Data(contentsOf: Self.storeFile),
-              let decoded = try? JSONDecoder().decode([PasteData].self, from: data),
-              !decoded.isEmpty
+              let decoded = try? JSONDecoder().decode([PasteData].self, from: data)
         else { return nil }
         return decoded
     }
 
     func toggleFavorite(_ item: PasteData) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[idx].favorite.toggle()
+        guard let idx = allItems.firstIndex(where: { $0.id == item.id }) else { return }
+        allItems[idx].favorite.toggle()
+        applyFilter()
         save()
     }
 }
