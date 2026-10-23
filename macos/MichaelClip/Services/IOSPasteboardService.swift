@@ -79,7 +79,14 @@ final class IOSPasteboardService: ObservableObject {
 
     private func capture(_ item: PasteItem) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let type: PasteType = item.url != nil ? .url : .text
+        let type: PasteType
+        if item.isImage {
+            type = .image
+        } else if item.url != nil {
+            type = .url
+        } else {
+            type = .text
+        }
         let data = PasteData(
             id: now,
             appInstanceId: DeviceIdentity.appInstanceId,
@@ -90,28 +97,36 @@ final class IOSPasteboardService: ObservableObject {
             size: item.size,
             hash: item.hash,
             createTime: now,
-            pasteSearchContent: item.text ?? item.url,
+            pasteSearchContent: item.isImage ? "image" : (item.text ?? item.url),
             pasteState: 1,
             remote: false
         )
         PasteStore.shared.add(data)
     }
 
-    /// A hash of the clipboard text, so copying the same string twice does
+    /// A hash of the clipboard content (image or text), so copying the same item twice does
     /// not create a duplicate row.
     private func currentHash() -> String {
         #if canImport(UIKit) && !os(watchOS)
-        guard let text = UIPasteboard.general.string, !text.isEmpty else { return "" }
+        let pb = UIPasteboard.general
+        if pb.hasImages, let img = pb.image, let png = img.pngData() {
+            return md5(png.base64EncodedString())
+        }
+        guard let text = pb.string, !text.isEmpty else { return "" }
         return md5(text)
         #else
         return ""
         #endif
     }
 
-    /// The clipboard as a PasteItem, or nil when it holds no text.
+    /// The clipboard as a PasteItem, or nil when it holds no supported content.
     func current() -> PasteItem? {
         #if canImport(UIKit) && !os(watchOS)
-        guard let text = UIPasteboard.general.string, !text.isEmpty else { return nil }
+        let pb = UIPasteboard.general
+        if pb.hasImages, let img = pb.image, let item = persistImage(img) {
+            return item
+        }
+        guard let text = pb.string, !text.isEmpty else { return nil }
         var item = PasteItem(hash: md5(text), size: Int64(text.utf8.count), extraInfo: [:])
         if text.hasPrefix("http://") || text.hasPrefix("https://") {
             item.url = text
@@ -123,4 +138,46 @@ final class IOSPasteboardService: ObservableObject {
         return nil
         #endif
     }
+
+    #if canImport(UIKit) && !os(watchOS)
+    private func persistImage(_ image: UIImage) -> PasteItem? {
+        guard let png = image.pngData() else { return nil }
+        let instance = DeviceIdentity.appInstanceId
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: Date())
+        let id = Int64(Date().timeIntervalSince1970 * 1000)
+        let fileName = UUID().uuidString.uppercased() + ".png"
+        let relative = instance + "/" + day + "/" + String(id) + "/" + fileName
+
+        let dir = AppPaths.images
+            .appendingPathComponent(instance)
+            .appendingPathComponent(day)
+            .appendingPathComponent(String(id), isDirectory: true)
+
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try png.write(to: dir.appendingPathComponent(fileName))
+        } catch {
+            return nil
+        }
+
+        let fileHash = md5(png.base64EncodedString())
+        return PasteItem(
+            hash: md5(relative),
+            size: Int64(png.count),
+            extraInfo: [:],
+            relativePathList: [relative],
+            count: 1,
+            fileInfoTreeMap: [fileName: FileInfoTree(
+                name: fileName,
+                type: "file",
+                size: Int64(png.count),
+                hash: fileHash
+            )],
+            identifiers: "image/x-java-image",
+            basePath: "images"
+        )
+    }
+    #endif
 }

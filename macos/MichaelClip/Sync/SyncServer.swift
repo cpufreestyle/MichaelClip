@@ -178,9 +178,11 @@ final class SyncServer: ObservableObject {
         }
 
         let submitted = String(describing: pairing["token"] ?? -1)
-        guard submitted == PairingCode.shared.current else {
-            NSLog("MichaelClip: trust rejected, wrong pairing code")
-            return ("403 Forbidden", Data("{\"error\":\"invalid pairing code\"}".utf8))
+        let result = PairingCode.shared.verify(token: submitted)
+        guard result.valid else {
+            let msg = result.reason ?? "invalid pairing code"
+            NSLog("MichaelClip: trust rejected, \(msg)")
+            return ("403 Forbidden", Data("{\"error\":\"\(msg)\"}".utf8))
         }
 
         var peerId = json["appInstanceId"] as? String ?? ""

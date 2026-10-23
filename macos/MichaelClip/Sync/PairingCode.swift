@@ -7,23 +7,61 @@ import Foundation
 // Kotlin side.
 
 @MainActor
-final class PairingCode {
+final class PairingCode: ObservableObject {
     static let shared = PairingCode()
 
-    /// The code currently displayed. Stable until rotated, so the UI does not
-    /// change under the user while they are reading it out.
-    private(set) var current: String
+    /// The code currently displayed.
+    @Published private(set) var current: String = ""
+
+    /// When the current code expires (5 minutes validity)
+    private var expiresAt: Date = Date()
+    private static let validityInterval: TimeInterval = 300 // 5 minutes
+
+    /// Rate limiting / brute-force protection
+    private var failedAttempts: Int = 0
+    private var lockedUntil: Date?
 
     /// deviceId of every peer this device has trusted.
     private var trusted = Set<String>()
 
     private init() {
-        current = Self.generate()
+        rotate()
     }
 
     /// Issue a fresh code, invalidating the previous one.
     func rotate() {
         current = Self.generate()
+        expiresAt = Date().addingTimeInterval(Self.validityInterval)
+        failedAttempts = 0
+        lockedUntil = nil
+    }
+
+    /// Checks if a submitted token matches the current valid code.
+    /// Implements rate limiting and expiration.
+    func verify(token: String) -> (valid: Bool, reason: String?) {
+        let now = Date()
+        if let lock = lockedUntil, now < lock {
+            let remain = Int(ceil(lock.timeIntervalSince(now)))
+            return (false, "Too many failed attempts. Locked for \(remain)s")
+        }
+
+        if now > expiresAt {
+            rotate()
+            return (false, "Pairing code expired")
+        }
+
+        if token == current {
+            failedAttempts = 0
+            return (true, nil)
+        } else {
+            failedAttempts += 1
+            if failedAttempts >= 5 {
+                lockedUntil = now.addingTimeInterval(30) // Lock 30 seconds
+                rotate() // Invalidate current code
+                return (false, "Too many failed attempts. Code rotated and locked for 30s")
+            }
+            return (false, "Invalid pairing code")
+        }
     }
 
     func isTrusted(_ deviceId: String) -> Bool {
@@ -37,7 +75,6 @@ final class PairingCode {
     }
 
     private static func generate() -> String {
-        // A 6-digit code has 10^6 values, plenty for one that lives minutes.
         var out = ""
         for _ in 0..<6 {
             out.append(Character(Int.random(in: 0...9).description))

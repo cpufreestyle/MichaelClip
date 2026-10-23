@@ -248,6 +248,8 @@ private struct IOSPasteCard: View {
     let item: PasteData
     let scheme: ColorScheme
 
+    @State private var justCopied = false
+
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.small2X) {
             icon
@@ -256,9 +258,17 @@ private struct IOSPasteCard: View {
                     .font(AppFont.detailPasteText(scheme))
                     .foregroundStyle(Color.onSurface(scheme))
                     .lineLimit(3)
-                Text(meta)
-                    .font(AppFont.sidePasteTime(scheme))
-                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                HStack(spacing: Spacing.tiny2X) {
+                    Text(meta)
+                        .font(AppFont.sidePasteTime(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    if justCopied {
+                        Text(L10n.copied)
+                            .font(AppFont.sidePasteTime(scheme))
+                            .foregroundStyle(Color.primary(scheme))
+                            .transition(.opacity)
+                    }
+                }
             }
             Spacer(minLength: 0)
             if item.favorite {
@@ -269,6 +279,31 @@ private struct IOSPasteCard: View {
         }
         .padding(.vertical, Spacing.tiny2X)
         .contentShape(Rectangle())
+        .onTapGesture {
+            copyToClipboard()
+        }
+    }
+
+    private func copyToClipboard() {
+        #if canImport(UIKit) && !os(watchOS)
+        let pb = UIPasteboard.general
+        IOSPasteboardService.shared.ignoreNextChange()
+        if item.type == .image, let url = item.pasteAppearItem.firstFileURL,
+           let img = UIImage(contentsOfFile: url.path) {
+            pb.image = img
+        } else if let text = item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? item.pasteAppearItem.html {
+            pb.string = text
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation {
+            justCopied = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            withAnimation {
+                justCopied = false
+            }
+        }
+        #endif
     }
 
     private var icon: some View {
@@ -276,8 +311,22 @@ private struct IOSPasteCard: View {
             RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous)
                 .fill(iconColor.bgColor)
                 .frame(width: 36, height: 36)
+            #if canImport(UIKit) && !os(watchOS)
+            if item.type == .image, let url = item.pasteAppearItem.firstFileURL,
+               let uiImage = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny2X, style: .continuous))
+            } else {
+                Image(systemName: item.type.icon)
+                    .foregroundStyle(iconColor.color)
+            }
+            #else
             Image(systemName: item.type.icon)
                 .foregroundStyle(iconColor.color)
+            #endif
         }
     }
 
@@ -299,6 +348,9 @@ private struct IOSPasteCard: View {
         if let u = item.pasteAppearItem.url { return u }
         if let h = item.pasteAppearItem.html { return h }
         if let c = item.pasteAppearItem.color { return c }
+        if item.type == .image {
+            return item.pasteAppearItem.relativePathList?.first?.components(separatedBy: "/").last ?? item.type.displayName
+        }
         return item.type.displayName
     }
 
@@ -312,8 +364,11 @@ private struct IOSPasteCard: View {
 struct IOSDevicesView: View {
     let scheme: ColorScheme
     @StateObject private var bonjour = BonjourService.shared
+    @ObservedObject private var pairingCode = PairingCode.shared
+
     var body: some View {
         List {
+            localPairingSection
             if bonjour.discovered.isEmpty {
                 Section {
                     VStack(spacing: Spacing.medium) {
@@ -372,6 +427,29 @@ struct IOSDevicesView: View {
         .onDisappear { bonjour.stopBrowsing() }
     }
 
+    private var localPairingSection: some View {
+        Section {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.yourPairingCode)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    Text(pairingCode.current)
+                        .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.onSurface(scheme))
+                }
+                Spacer()
+                Button {
+                    pairingCode.rotate()
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 16))
+                }
+                .buttonStyle(.borderless)
+            }
+            .listRowBackground(Color.pasteBackground(scheme))
+        }
+    }
 }
 
 // MARK: - Settings, mirrors the iOS settings screen from the App Store shots

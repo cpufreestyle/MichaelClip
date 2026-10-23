@@ -9,6 +9,7 @@ struct DevicesContentView: View {
     @StateObject private var pairing = PairingClient.shared
     @State private var pushing = false
     @State private var pushResult: String?
+    @ObservedObject private var pairingCode = PairingCode.shared
 
 
 
@@ -38,7 +39,7 @@ struct DevicesContentView: View {
                 Text(L10n.yourPairingCode)
                     .font(AppFont.propertyText(scheme))
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
-                Text(PairingCode.shared.current)
+                Text(pairingCode.current)
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color.onSurface(scheme))
                     .textSelection(.enabled)
