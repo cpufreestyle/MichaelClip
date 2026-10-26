@@ -250,11 +250,19 @@ final class PasteInbox: ObservableObject {
         guard let hash = json["hash"] as? String else { return }
         let type = PasteType(rawValue: (json["pasteType"] as? Int) ?? -1) ?? .invalid
 
+        let text = json["text"] as? String ?? (json["pasteData"] as? [String: Any])?["text"] as? String
+        let url = json["url"] as? String ?? (json["pasteData"] as? [String: Any])?["url"] as? String
+        let html = json["html"] as? String ?? (json["pasteData"] as? [String: Any])?["html"] as? String
+        let color = json["color"] as? String ?? (json["pasteData"] as? [String: Any])?["color"] as? String
+
         let item = PasteItem(
             hash: hash,
             size: (json["size"] as? Int64) ?? 0,
             extraInfo: [:],
-            text: json["text"] as? String
+            text: text,
+            url: url,
+            html: html,
+            color: color
         )
 
         let data = PasteData(
