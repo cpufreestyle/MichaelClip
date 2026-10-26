@@ -133,10 +133,10 @@ public final class SyncServer {
             }
             String body = new String(bodyBytes, 0, Math.max(read, 0), StandardCharsets.UTF_8);
 
-            String payload = route(method, path, body);
-            byte[] out = payload.getBytes(StandardCharsets.UTF_8);
+            HttpResponse resp = route(method, path, body);
+            byte[] out = resp.body.getBytes(StandardCharsets.UTF_8);
             OutputStream os = s.getOutputStream();
-            String headers = "HTTP/1.1 200 OK" + CRLF
+            String headers = resp.statusLine + CRLF
                     + "Content-Type: application/json" + CRLF
                     + "Content-Length: " + out.length + CRLF
                     + "Connection: close" + CRLF
@@ -153,12 +153,38 @@ public final class SyncServer {
 
     private static final String CRLF = "\r\n";
 
+    private static final class HttpResponse {
+        final String statusLine;
+        final String body;
+
+        HttpResponse(String statusLine, String body) {
+            this.statusLine = statusLine;
+            this.body = body;
+        }
+
+        static HttpResponse ok(String body) {
+            return new HttpResponse("HTTP/1.1 200 OK", body);
+        }
+
+        static HttpResponse badRequest(String message) {
+            return new HttpResponse("HTTP/1.1 400 Bad Request", "{\"error\":\"" + message + "\"}");
+        }
+
+        static HttpResponse forbidden(String message) {
+            return new HttpResponse("HTTP/1.1 403 Forbidden", "{\"error\":\"" + message + "\"}");
+        }
+
+        static HttpResponse notFound() {
+            return new HttpResponse("HTTP/1.1 404 Not Found", "{\"error\":\"not found\"}");
+        }
+    }
+
     /**
      * POST /sync/trust. Validates the pairing code the peer read off this
      * device's screen, then records the peer as trusted so /sync/paste will
      * accept its uploads.
      */
-    private String handleTrust(String body) {
+    private HttpResponse handleTrust(String body) {
         try {
             JSONObject o = new JSONObject(body);
             JSONObject pr = o.getJSONObject("pairingRequest");
@@ -166,9 +192,11 @@ public final class SyncServer {
             // leading zero and make a valid code look wrong.
             String submitted = pr.optString("token", "");
 
-            if (!PairingCode.get().current().equals(submitted)) {
-                Log.w(TAG, "trust rejected: wrong pairing code");
-                return "{\"error\":\"invalid pairing code\"}";
+            PairingCode.VerifyResult vr = PairingCode.get().verify(submitted);
+            if (!vr.valid) {
+                String reason = vr.reason != null ? vr.reason : "invalid pairing code";
+                Log.w(TAG, "trust rejected: " + reason);
+                return HttpResponse.forbidden(reason);
             }
 
             String peerId = o.optString("appInstanceId", "");
@@ -177,29 +205,29 @@ public final class SyncServer {
             }
             PairingCode.get().grant(peerId);
             Log.i(TAG, "trust granted to " + peerId);
-            return "\"ok\"";
+            return HttpResponse.ok("\"ok\"");
         } catch (Exception e) {
             Log.w(TAG, "trust failed", e);
-            return "{\"error\":\"malformed trust request\"}";
+            return HttpResponse.badRequest("malformed trust request");
         }
     }
 
-    private String route(String method, String path, String body) {
+    private HttpResponse route(String method, String path, String body) {
         if ("GET".equals(method) && "/sync/syncInfo".equals(path)) {
-            return SyncInfo.local(port).toString();
+            return HttpResponse.ok(SyncInfo.local(port).toString());
         }
         if ("GET".equals(method) && ("/sync/telnet".equals(path) || "/sync/heartbeat".equals(path))) {
-            return "\"ok\"";
+            return HttpResponse.ok("\"ok\"");
         }
         if ("POST".equals(method) && "/sync/heartbeat/syncInfo".equals(path)) {
-            return "\"ok\"";
+            return HttpResponse.ok("\"ok\"");
         }
         if ("GET".equals(method) && "/sync/showPairingCode".equals(path)) {
             // The code this device displays; a peer pairs by submitting it.
-            return "\"" + PairingCode.get().current() + "\"";
+            return HttpResponse.ok("\"" + PairingCode.get().current() + "\"");
         }
         if ("GET".equals(method) && "/sync/showToken".equals(path)) {
-            return "";
+            return HttpResponse.ok("\"\"");
         }
         if ("POST".equals(method) && "/sync/trust".equals(path)) {
             return handleTrust(body);
@@ -224,7 +252,7 @@ public final class SyncServer {
                 // there too and survives a restart.
                 PasteStore.get(AppContext.get()).add(d);
             } catch (Exception ignored) {}
-            return "\"ok\"";
+            return HttpResponse.ok("\"ok\"");
         }
         if ("POST".equals(method) && "/pull/paste".equals(path)) {
             JSONArray arr = new JSONArray();
@@ -251,9 +279,9 @@ public final class SyncServer {
                     arr.put(o);
                 }
             }
-            return arr.toString();
+            return HttpResponse.ok(arr.toString());
         }
-        return "{\"error\":\"not found\"}";
+        return HttpResponse.notFound();
     }
 
     /** Local host addresses, mirrors NetworkInterfaceInfo.toHostInfo(). */

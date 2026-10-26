@@ -26,6 +26,10 @@ public final class PairingCode {
 
     /** The code currently shown in the UI. Regenerated on demand. */
     private volatile String code;
+    private long expiresAt = 0;
+    private static final long VALIDITY_MS = 300_000; // 5 minutes
+    private int failedAttempts = 0;
+    private long lockedUntil = 0;
 
     private PairingCode() {}
 
@@ -36,18 +40,55 @@ public final class PairingCode {
         return instance;
     }
 
-    /** The code this device displays. Stable until rotated. */
-    public String current() {
-        if (code == null) {
-            code = generate();
+    /** The code this device displays. Stable until rotated or expired. */
+    public synchronized String current() {
+        long now = System.currentTimeMillis();
+        if (code == null || now > expiresAt) {
+            rotate();
         }
         return code;
     }
 
     /** Issue a fresh code, invalidating the previous one. */
-    public String rotate() {
+    public synchronized String rotate() {
         code = generate();
+        expiresAt = System.currentTimeMillis() + VALIDITY_MS;
+        failedAttempts = 0;
+        lockedUntil = 0;
         return code;
+    }
+
+    public static final class VerifyResult {
+        public final boolean valid;
+        public final String reason;
+        public VerifyResult(boolean valid, String reason) {
+            this.valid = valid;
+            this.reason = reason;
+        }
+    }
+
+    public synchronized VerifyResult verify(String submitted) {
+        long now = System.currentTimeMillis();
+        if (now < lockedUntil) {
+            long remainSec = (lockedUntil - now + 999) / 1000;
+            return new VerifyResult(false, "Too many failed attempts. Locked for " + remainSec + "s");
+        }
+        if (code == null || now > expiresAt) {
+            rotate();
+            return new VerifyResult(false, "Pairing code expired");
+        }
+        if (code.equals(submitted)) {
+            failedAttempts = 0;
+            return new VerifyResult(true, null);
+        } else {
+            failedAttempts++;
+            if (failedAttempts >= 5) {
+                lockedUntil = now + 30_000; // 30s lock
+                rotate();
+                return new VerifyResult(false, "Too many failed attempts. Code rotated and locked for 30s");
+            }
+            return new VerifyResult(false, "Invalid pairing code");
+        }
     }
 
     public boolean isTrusted(String deviceId) {
