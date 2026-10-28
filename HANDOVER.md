@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-10-20  |  仓库状态：11 commits on main，工作区干净
+最后更新：2026-10-29  |  仓库状态：main + 未提交的 watchOS 支持（见第 10 节）
 
 ## 1. 项目是什么
 
@@ -150,6 +150,41 @@ Android↔Mac 双向配对实测：双向 `/sync/trust` 校验均返回 `"ok"`�
 1. 在真机（iPhone / Android）实际连接并测试图片同步传输。
 2. 增加历史记录搜索的高级过滤（按时间、按来源设备）。
 
+## 10. watchOS 支持（2026-10-29，模拟器已验证）
+
+新增两个 target，全部走「现代单目标 watchOS App」结构：
+
+- `MichaelClipWatch`：独立 watchOS App（`com.michaelqiu.clip.watch.host.watch`），
+  复用 macOS/iOS 的 Model/Sync/Theme 共享源码（18 个文件），入口
+  `macos/MichaelClipWatch/MichaelClipWatchApp.swift`（粘贴板 / 设备 / 关于三屏）。
+  watch 无剪贴板，角色是纯客户端：浏览 mDNS、配对、把最新一条推给对端。
+- `MichaelClipWatchHost`：iOS 伴随壳（`com.michaelqiu.clip.watch.host`），
+  只用于把 watch app 嵌到 `Watch/` 目录安装，界面是引导页。
+
+验证结果：watchOS 模拟器（Series 12 46mm）安装并启动成功，粘贴板列表渲染正常；
+iOS 模拟器（iPhone 17e）安装并启动成功；macOS / iOS 原有 target 构建回归通过。
+
+构建命令：
+
+```bash
+cd "/Users/a1-6/MichaelClip/macos"
+xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClipWatch \
+  -destination 'platform=watchOS Simulator,name=Apple Watch Series 12 (46mm)' build
+```
+
+要点（排障必读）：
+
+- watch app 的 bundle id 必须以 host 的 bundle id 为前缀（`*.host.watch`），
+  且 Info.plist 里 `WKCompanionAppBundleIdentifier` 指回 host；host 里
+  `WKCompanionAppBundleIdentifier` 指向 watch app。缺一个装机都会被拒。
+- 不要用 `application.watchapp2` + WatchKit1 stub（`PRODUCT_BINARY_SOURCE_PATH`/
+  `_WatchKitStub/WK`），watchOS 26+ 会报 "WatchKit 1.0 apps are no longer
+  installable"。单目标普通 `application` 类型 + `WKApplication` 键即可。
+- 嵌入阶段用 `dstSubfolderSpec = 16` + `dstPath = $(CONTENTS_FOLDER_PATH)/Watch`
+  （Xcode 27 的 pifRepresentation 对老写法 `20` 直接崩溃，exit 133）。
+- 真机构建当前报 "No Accounts"：iOS 老 target 同样报，是 Xcode 账号会话过期，
+  在 Xcode Settings > Accounts 重新登录后按 iOS 真机流程签名即可。
+
 ## 9. 快速排障
 
 ```bash
@@ -170,3 +205,5 @@ adb -s <serial> logcat -d | grep -iE "PairingClient|found peer"
 ```
 
 测试设备：三星 S25 Ultra R5CY249VM4N，iPhone 12 mini 00008101-001E0CEC26A0001E。
+watch 测试：Apple Watch Series 12 (46mm) 模拟器 EB3E72DA-E0CE-4F9F-B712-DF5AC0A8FDCF；
+实体表 Ming的Apple Watch（Series 6）需先在配对 iPhone 上装 host app 后再装表。

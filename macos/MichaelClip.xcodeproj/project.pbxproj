@@ -3,10 +3,28 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
+		926453F63090ED39003CF6A3 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* Models.swift */; };
+		926453F73090ED39003CF6A3 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* Brand.swift */; };
+		926453F83090ED39003CF6A3 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* L10n.swift */; };
+		926453F93090ED39003CF6A3 /* SyncProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* SyncProtocol.swift */; };
+		926453FA3090ED39003CF6A3 /* DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* DeviceIdentity.swift */; };
+		926453FB3090ED39003CF6A3 /* BonjourService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* BonjourService.swift */; };
+		926453FC3090ED39003CF6A3 /* BroadcastDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* BroadcastDiscovery.swift */; };
+		926453FD3090ED39003CF6A3 /* PairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PairingCode.swift */; };
+		926453FE3090ED39003CF6A3 /* KnownPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* KnownPeers.swift */; };
+		926453FF3090ED39003CF6A3 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* SyncClient.swift */; };
+		926454003090ED39003CF6A3 /* SecureIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* SecureIdentity.swift */; };
+		926454013090ED39003CF6A3 /* PairingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* PairingClient.swift */; };
+		926454023090ED39003CF6A3 /* PasteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* PasteStore.swift */; };
+		926454033090ED39003CF6A3 /* ColorTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* ColorTokens.swift */; };
+		926454043090ED39003CF6A3 /* SemanticTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* SemanticTokens.swift */; };
+		926454053090ED39003CF6A3 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* DesignTokens.swift */; };
+		926454063090ED39003CF6A3 /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* ThemeStore.swift */; };
+		926454073090ED39003CF6A3 /* PlatformService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* PlatformService.swift */; };
 		A10000000000000000000001 /* MichaelClipApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* MichaelClipApp.swift */; };
 		A10000000000000000000002 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* Models.swift */; };
 		A10000000000000000000003 /* ColorTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* ColorTokens.swift */; };
@@ -14,7 +32,6 @@
 		A10000000000000000000005 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* DesignTokens.swift */; };
 		A10000000000000000000006 /* ThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* ThemeStore.swift */; };
 		A10000000000000000000007 /* PasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* PasteboardService.swift */; };
-		A10000000000000000000036 /* IOSPasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* IOSPasteboardService.swift */; };
 		A10000000000000000000008 /* PlatformService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* PlatformService.swift */; };
 		A10000000000000000000009 /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* MainWindowView.swift */; };
 		A1000000000000000000000A /* SearchWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A /* SearchWindowView.swift */; };
@@ -23,21 +40,25 @@
 		A1000000000000000000000D /* DevicesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* DevicesViews.swift */; };
 		A1000000000000000000000E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* Assets.xcassets */; };
 		A1000000000000000000000F /* MainMenuManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* MainMenuManager.swift */; };
-		A10000000000000000000010 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* iOSApp.swift */; };
+		A10000000000000000000010 /* MichaelCliOS/MichaelClipIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MichaelCliOS/MichaelClipIOSApp.swift */; };
 		A10000000000000000000011 /* PasteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* PasteStore.swift */; };
 		A10000000000000000000012 /* TrayAndShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* TrayAndShortcuts.swift */; };
 		A10000000000000000000013 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* Brand.swift */; };
 		A10000000000000000000020 /* SyncProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* SyncProtocol.swift */; };
 		A10000000000000000000021 /* DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* DeviceIdentity.swift */; };
-		A10000000000000000000032 /* KnownPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* KnownPeers.swift */; };
 		A10000000000000000000022 /* BonjourService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* BonjourService.swift */; };
-		A10000000000000000000030 /* BroadcastDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* BroadcastDiscovery.swift */; };
 		A10000000000000000000023 /* SyncServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* SyncServer.swift */; };
-		A10000000000000000000034 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* SyncClient.swift */; };
 		A10000000000000000000024 /* SecureIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* SecureIdentity.swift */; };
 		A10000000000000000000025 /* PairingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* PairingClient.swift */; };
-		A10000000000000000000031 /* PairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PairingCode.swift */; };
 		A10000000000000000000026 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* L10n.swift */; };
+		A10000000000000000000030 /* BroadcastDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* BroadcastDiscovery.swift */; };
+		A10000000000000000000031 /* PairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PairingCode.swift */; };
+		A10000000000000000000032 /* KnownPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* KnownPeers.swift */; };
+		A10000000000000000000034 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* SyncClient.swift */; };
+		A10000000000000000000036 /* IOSPasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* IOSPasteboardService.swift */; };
+	ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */; };
+	ZQ100000000000000000000B /* MichaelClipWatchHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */; };
+	ZQ100000000000000000000C /* MichaelClipWatch.app in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000001 /* MichaelClipWatch.app */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,7 +69,6 @@
 		B10000000000000000000005 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
 		B10000000000000000000006 /* ThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeStore.swift; sourceTree = "<group>"; };
 		B10000000000000000000007 /* PasteboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardService.swift; sourceTree = "<group>"; };
-		B10000000000000000000036 /* IOSPasteboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPasteboardService.swift; sourceTree = "<group>"; };
 		B10000000000000000000008 /* PlatformService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformService.swift; sourceTree = "<group>"; };
 		B10000000000000000000009 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
 		B1000000000000000000000A /* SearchWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchWindowView.swift; sourceTree = "<group>"; };
@@ -58,22 +78,27 @@
 		B1000000000000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B1000000000000000000000F /* MichaelClip.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClip.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000010 /* MainMenuManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuManager.swift; sourceTree = "<group>"; };
-		B10000000000000000000011 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelCliOS/MichaelClipIOSApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* MichaelCliOS/MichaelClipIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelCliOS/MichaelClipIOSApp.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 /* MichaelCliOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelCliOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000013 /* PasteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteStore.swift; sourceTree = "<group>"; };
 		B10000000000000000000014 /* TrayAndShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrayAndShortcuts.swift; sourceTree = "<group>"; };
 		B10000000000000000000015 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
 		B10000000000000000000020 /* SyncProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncProtocol.swift; sourceTree = "<group>"; };
 		B10000000000000000000021 /* DeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentity.swift; sourceTree = "<group>"; };
-		B10000000000000000000032 /* KnownPeers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownPeers.swift; sourceTree = "<group>"; };
 		B10000000000000000000022 /* BonjourService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BonjourService.swift; sourceTree = "<group>"; };
-		B10000000000000000000030 /* BroadcastDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastDiscovery.swift; sourceTree = "<group>"; };
 		B10000000000000000000023 /* SyncServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServer.swift; sourceTree = "<group>"; };
-		B10000000000000000000034 /* SyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncClient.swift; sourceTree = "<group>"; };
 		B10000000000000000000024 /* SecureIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureIdentity.swift; sourceTree = "<group>"; };
 		B10000000000000000000025 /* PairingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingClient.swift; sourceTree = "<group>"; };
-		B10000000000000000000031 /* PairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingCode.swift; sourceTree = "<group>"; };
 		B10000000000000000000026 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		B10000000000000000000030 /* BroadcastDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadcastDiscovery.swift; sourceTree = "<group>"; };
+		B10000000000000000000031 /* PairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingCode.swift; sourceTree = "<group>"; };
+		B10000000000000000000032 /* KnownPeers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownPeers.swift; sourceTree = "<group>"; };
+		B10000000000000000000034 /* SyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000036 /* IOSPasteboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPasteboardService.swift; sourceTree = "<group>"; };
+	ZQ1000000000000000000001 /* MichaelClipWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+	ZQ1000000000000000000002 /* MichaelClipWatchHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatchHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+	ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchApp.swift; sourceTree = "<group>"; };
+	ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchHostApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -84,6 +109,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+	ZQ7000000000000000000001 /* Frameworks */ = {
+		isa = PBXFrameworksBuildPhase;
+		buildActionMask = 2147483647;
+		files = (
+		);
+		runOnlyForDeploymentPostprocessing = 0;
+	};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -92,6 +124,8 @@
 			children = (
 				D10000000000000000000002 /* MichaelClip */,
 				D10000000000000000000009 /* MichaelCliOS */,
+			ZQ1000000000000000000005 /* MichaelClipWatch */,
+			ZQ1000000000000000000006 /* MichaelClipWatchHost */,
 				D10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -109,10 +143,20 @@
 				D10000000000000000000007 /* Theme */,
 				D10000000000000000000008 /* Views */,
 				D1000000000000000000000A /* Sync */,
-
 				B1000000000000000000000E /* Assets.xcassets */,
 			);
 			path = MichaelClip;
+			sourceTree = "<group>";
+		};
+		D10000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B1000000000000000000000F /* MichaelClip.app */,
+				B10000000000000000000012 /* MichaelCliOS.app */,
+			ZQ1000000000000000000001 /* MichaelClipWatch.app */,
+			ZQ1000000000000000000002 /* MichaelClipWatchHost.app */,
+			);
+			name = Products;
 			sourceTree = "<group>";
 		};
 		D10000000000000000000005 /* Model */ = {
@@ -145,23 +189,6 @@
 			path = Theme;
 			sourceTree = "<group>";
 		};
-		D1000000000000000000000A /* Sync */ = {
-			isa = PBXGroup;
-			children = (
-				B10000000000000000000020 /* SyncProtocol.swift */,
-				B10000000000000000000021 /* DeviceIdentity.swift */,
-				B10000000000000000000032 /* KnownPeers.swift */,
-				B10000000000000000000022 /* BonjourService.swift */,
-				B10000000000000000000030 /* BroadcastDiscovery.swift */,
-				B10000000000000000000023 /* SyncServer.swift */,
-				B10000000000000000000034 /* SyncClient.swift */,
-				B10000000000000000000024 /* SecureIdentity.swift */,
-				B10000000000000000000025 /* PairingClient.swift */,
-				B10000000000000000000031 /* PairingCode.swift */,
-			);
-			path = Sync;
-			sourceTree = "<group>";
-		};
 		D10000000000000000000008 /* Views */ = {
 			isa = PBXGroup;
 			children = (
@@ -177,18 +204,42 @@
 		D10000000000000000000009 /* MichaelCliOS */ = {
 			isa = PBXGroup;
 			children = (
-				B10000000000000000000011 /* iOSApp.swift */,
+				B10000000000000000000011 /* MichaelCliOS/MichaelClipIOSApp.swift */,
 			);
 			name = MichaelCliOS;
 			sourceTree = "<group>";
 		};
-		D10000000000000000000003 /* Products */ = {
+	ZQ1000000000000000000005 /* MichaelClipWatch */ = {
+		isa = PBXGroup;
+		children = (
+			ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */,
+		);
+		path = MichaelClipWatch;
+		sourceTree = "<group>";
+	};
+	ZQ1000000000000000000006 /* MichaelClipWatchHost */ = {
+		isa = PBXGroup;
+		children = (
+			ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */,
+		);
+		path = MichaelClipWatchHost;
+		sourceTree = "<group>";
+	};
+		D1000000000000000000000A /* Sync */ = {
 			isa = PBXGroup;
 			children = (
-				B1000000000000000000000F /* MichaelClip.app */,
-				B10000000000000000000012 /* MichaelCliOS.app */,
+				B10000000000000000000020 /* SyncProtocol.swift */,
+				B10000000000000000000021 /* DeviceIdentity.swift */,
+				B10000000000000000000032 /* KnownPeers.swift */,
+				B10000000000000000000022 /* BonjourService.swift */,
+				B10000000000000000000030 /* BroadcastDiscovery.swift */,
+				B10000000000000000000023 /* SyncServer.swift */,
+				B10000000000000000000034 /* SyncClient.swift */,
+				B10000000000000000000024 /* SecureIdentity.swift */,
+				B10000000000000000000025 /* PairingClient.swift */,
+				B10000000000000000000031 /* PairingCode.swift */,
 			);
-			name = Products;
+			path = Sync;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -228,6 +279,42 @@
 			productReference = B10000000000000000000012 /* MichaelCliOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+	ZQ2000000000000000000001 /* MichaelClipWatch */ = {
+		isa = PBXNativeTarget;
+		buildConfigurationList = ZQ3000000000000000000001 /* Build configuration list for PBXNativeTarget "MichaelClipWatch" */;
+		buildPhases = (
+			ZQ6000000000000000000001 /* Sources */,
+			ZQ7000000000000000000001 /* Frameworks */,
+			ZQ7000000000000000000002 /* Resources */,
+		);
+		buildRules = (
+		);
+		dependencies = (
+		);
+		name = MichaelClipWatch;
+		productName = MichaelClipWatch;
+		productReference = ZQ1000000000000000000001 /* MichaelClipWatch.app */;
+		productType = "com.apple.product-type.application";
+	};
+	ZQ2000000000000000000002 /* MichaelClipWatchHost */ = {
+		isa = PBXNativeTarget;
+		buildConfigurationList = ZQ3000000000000000000002 /* Build configuration list for PBXNativeTarget "MichaelClipWatchHost" */;
+		buildPhases = (
+			ZQ6000000000000000000002 /* Sources */,
+			C10000000000000000000001 /* Frameworks */,
+			G10000000000000000000002 /* Resources */,
+			ZQ1000000000000000000007 /* Embed Frameworks */,
+		);
+		buildRules = (
+		);
+		dependencies = (
+			ZQ5000000000000000000001 /* PBXTargetDependency */,
+		);
+		name = MichaelClipWatchHost;
+		productName = MichaelClipWatchHost;
+		productReference = ZQ1000000000000000000002 /* MichaelClipWatchHost.app */;
+		productType = "com.apple.product-type.application";
+	};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -236,9 +323,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1600;
-				LastUpgradeCheck = 1600;
-				TargetAttributes = {
-				};
+				LastUpgradeCheck = 2710;
 			};
 			buildConfigurationList = H10000000000000000000002 /* Build configuration list for PBXProject "MichaelClip" */;
 			compatibilityVersion = "Xcode 15.0";
@@ -255,8 +340,22 @@
 			targets = (
 				E20000000000000000000001 /* MichaelClip */,
 				E30000000000000000000002 /* MichaelCliOS */,
+			ZQ2000000000000000000001 /* MichaelClipWatch */,
+			ZQ2000000000000000000002 /* MichaelClipWatchHost */,
 			);
 		};
+	ZQ5000000000000000000001 /* PBXTargetDependency */ = {
+		isa = PBXTargetDependency;
+		target = ZQ2000000000000000000001 /* MichaelClipWatch */;
+		targetProxy = ZQ5000000000000000000002 /* PBXContainerItemProxy */;
+	};
+	ZQ5000000000000000000002 /* PBXContainerItemProxy */ = {
+		isa = PBXContainerItemProxy;
+		containerPortal = H10000000000000000000001 /* Project object */;
+		proxyType = 1;
+		remoteGlobalIDString = ZQ2000000000000000000001 /* MichaelClipWatch */;
+		remoteInfo = MichaelClipWatch;
+	};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -275,6 +374,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+	ZQ7000000000000000000002 /* Resources */ = {
+		isa = PBXResourcesBuildPhase;
+		buildActionMask = 2147483647;
+		files = (
+		);
+		runOnlyForDeploymentPostprocessing = 0;
+	};
+	ZQ1000000000000000000007 /* Embed Frameworks */ = {
+		isa = PBXCopyFilesBuildPhase;
+		buildActionMask = 3221225472;
+		dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+		dstSubfolderSpec = 16;
+		files = (
+			ZQ100000000000000000000C /* MichaelClipWatch.app in Embed Frameworks */,
+		);
+		name = "Embed Watch Content";
+		runOnlyForDeploymentPostprocessing = 0;
+	};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -317,29 +434,63 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A10000000000000000000002 /* Models.swift in Sources */,
-				A10000000000000000000013 /* Brand.swift in Sources */,
-				A10000000000000000000026 /* L10n.swift in Sources */,
-				A10000000000000000000020 /* SyncProtocol.swift in Sources */,
-				A10000000000000000000021 /* DeviceIdentity.swift in Sources */,
-				A10000000000000000000022 /* BonjourService.swift in Sources */,
-				A10000000000000000000030 /* BroadcastDiscovery.swift in Sources */,
-				A10000000000000000000031 /* PairingCode.swift in Sources */,
-				A10000000000000000000032 /* KnownPeers.swift in Sources */,
+				926453F63090ED39003CF6A3 /* Models.swift in Sources */,
+				926453F73090ED39003CF6A3 /* Brand.swift in Sources */,
+				926453F83090ED39003CF6A3 /* L10n.swift in Sources */,
+				926453F93090ED39003CF6A3 /* SyncProtocol.swift in Sources */,
+				926453FA3090ED39003CF6A3 /* DeviceIdentity.swift in Sources */,
+				926453FB3090ED39003CF6A3 /* BonjourService.swift in Sources */,
+				926453FC3090ED39003CF6A3 /* BroadcastDiscovery.swift in Sources */,
+				926453FD3090ED39003CF6A3 /* PairingCode.swift in Sources */,
+				926453FE3090ED39003CF6A3 /* KnownPeers.swift in Sources */,
 				A10000000000000000000036 /* IOSPasteboardService.swift in Sources */,
-				A10000000000000000000034 /* SyncClient.swift in Sources */,
-				A10000000000000000000024 /* SecureIdentity.swift in Sources */,
-				A10000000000000000000025 /* PairingClient.swift in Sources */,
-				A10000000000000000000011 /* PasteStore.swift in Sources */,
-				A10000000000000000000003 /* ColorTokens.swift in Sources */,
-				A10000000000000000000004 /* SemanticTokens.swift in Sources */,
-				A10000000000000000000005 /* DesignTokens.swift in Sources */,
-				A10000000000000000000006 /* ThemeStore.swift in Sources */,
-				A10000000000000000000008 /* PlatformService.swift in Sources */,
-				A10000000000000000000010 /* iOSApp.swift in Sources */,
+				926453FF3090ED39003CF6A3 /* SyncClient.swift in Sources */,
+				926454003090ED39003CF6A3 /* SecureIdentity.swift in Sources */,
+				926454013090ED39003CF6A3 /* PairingClient.swift in Sources */,
+				926454023090ED39003CF6A3 /* PasteStore.swift in Sources */,
+				926454033090ED39003CF6A3 /* ColorTokens.swift in Sources */,
+				926454043090ED39003CF6A3 /* SemanticTokens.swift in Sources */,
+				926454053090ED39003CF6A3 /* DesignTokens.swift in Sources */,
+				926454063090ED39003CF6A3 /* ThemeStore.swift in Sources */,
+				926454073090ED39003CF6A3 /* PlatformService.swift in Sources */,
+				A10000000000000000000010 /* MichaelCliOS/MichaelClipIOSApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+	ZQ6000000000000000000001 /* Sources */ = {
+		isa = PBXSourcesBuildPhase;
+		buildActionMask = 2147483647;
+		files = (
+				926453F73090ED39003CF6A3 /* Brand.swift in Sources */,
+				926453F83090ED39003CF6A3 /* L10n.swift in Sources */,
+				926453F63090ED39003CF6A3 /* Models.swift in Sources */,
+				926454023090ED39003CF6A3 /* PasteStore.swift in Sources */,
+				926453F93090ED39003CF6A3 /* SyncProtocol.swift in Sources */,
+				926453FA3090ED39003CF6A3 /* DeviceIdentity.swift in Sources */,
+				926453FB3090ED39003CF6A3 /* BonjourService.swift in Sources */,
+				926453FD3090ED39003CF6A3 /* PairingCode.swift in Sources */,
+				926453FE3090ED39003CF6A3 /* KnownPeers.swift in Sources */,
+				926453FF3090ED39003CF6A3 /* SyncClient.swift in Sources */,
+				926454003090ED39003CF6A3 /* SecureIdentity.swift in Sources */,
+				926454013090ED39003CF6A3 /* PairingClient.swift in Sources */,
+				926453FC3090ED39003CF6A3 /* BroadcastDiscovery.swift in Sources */,
+				926454033090ED39003CF6A3 /* ColorTokens.swift in Sources */,
+				926454043090ED39003CF6A3 /* SemanticTokens.swift in Sources */,
+				926454053090ED39003CF6A3 /* DesignTokens.swift in Sources */,
+				926454063090ED39003CF6A3 /* ThemeStore.swift in Sources */,
+				926454073090ED39003CF6A3 /* PlatformService.swift in Sources */,
+				ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */,
+		);
+		runOnlyForDeploymentPostprocessing = 0;
+	};
+	ZQ6000000000000000000002 /* Sources */ = {
+		isa = PBXSourcesBuildPhase;
+		buildActionMask = 2147483647;
+		files = (
+			ZQ100000000000000000000B /* MichaelClipWatchHostApp.swift in Sources */,
+		);
+		runOnlyForDeploymentPostprocessing = 0;
+	};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -348,10 +499,31 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
@@ -359,10 +531,17 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -373,13 +552,41 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 			};
 			name = Release;
@@ -388,13 +595,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = NO;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
@@ -415,13 +623,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_HARDENED_RUNTIME = NO;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
@@ -442,18 +651,18 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = "MichaelClip/mc-ios.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = MichaelClip/mc-ios-info.plist;
+				INFOPLIST_FILE = "MichaelClip/mc-ios-info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "MichaelClip 需要本地网络权限来发现并连接同一网络内的其他设备，同步剪贴板内容。";
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -466,8 +675,8 @@
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				TARGETED_DEVICE_FAMILY = "1,2";
 				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -475,17 +684,17 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = "MichaelClip/mc-ios.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 6U2DQJ6Z2N;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = MichaelClip/mc-ios-info.plist;
+				INFOPLIST_FILE = "MichaelClip/mc-ios-info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "MichaelClip 需要本地网络权限来发现并连接同一网络内的其他设备，同步剪贴板内容。";
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -498,14 +707,144 @@
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				TARGETED_DEVICE_FAMILY = "1,2";
 				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
+	ZQ4000000000000000000001 /* Debug */ = {
+		isa = XCBuildConfiguration;
+		buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-watch.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host.watch;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+		};
+		name = Debug;
+	};
+	ZQ4000000000000000000002 /* Release */ = {
+		isa = XCBuildConfiguration;
+		buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-watch.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host.watch;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+		};
+		name = Release;
+	};
+	ZQ4000000000000000000003 /* Debug */ = {
+		isa = XCBuildConfiguration;
+		buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host.watch;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 2.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+		};
+		name = Debug;
+	};
+	ZQ4000000000000000000004 /* Release */ = {
+		isa = XCBuildConfiguration;
+		buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host.watch;
+				LD_RUNPATH_SEARCH_PATHS = (
+				"$(inherited)",
+				"@executable_path/Frameworks",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 2.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_COMPILATION_MODE = wholemodule;
+		};
+		name = Release;
+	};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		E10000000000000000000003 /* Build configuration list for PBXNativeTarget "MichaelCliOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				I10000000000000000000005 /* Debug */,
+				I10000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		E20000000000000000000002 /* Build configuration list for PBXNativeTarget "MichaelClip" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -524,17 +863,25 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		E10000000000000000000003 /* Build configuration list for PBXNativeTarget "MichaelCliOS" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				I10000000000000000000005 /* Debug */,
-				I10000000000000000000006 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
+	ZQ3000000000000000000001 /* Build configuration list for PBXNativeTarget "MichaelClipWatch" */ = {
+		isa = XCConfigurationList;
+		buildConfigurations = (
+			ZQ4000000000000000000001 /* Debug */,
+			ZQ4000000000000000000002 /* Release */,
+		);
+		defaultConfigurationIsVisible = 0;
+		defaultConfigurationName = Release;
+	};
+	ZQ3000000000000000000002 /* Build configuration list for PBXNativeTarget "MichaelClipWatchHost" */ = {
+		isa = XCConfigurationList;
+		buildConfigurations = (
+			ZQ4000000000000000000003 /* Debug */,
+			ZQ4000000000000000000004 /* Release */,
+		);
+		defaultConfigurationIsVisible = 0;
+		defaultConfigurationName = Release;
+	};
 /* End XCConfigurationList section */
 	};
 	rootObject = H10000000000000000000001 /* Project object */;
 }
-
