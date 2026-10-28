@@ -46,7 +46,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "ZQ2000000000000000000001"
             BuildableName = "MichaelClipWatch.app"
-            BlueprintName = "MichaelClipWatch"
             ReferencedContainer = "container:MichaelClip.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -63,7 +62,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "ZQ2000000000000000000001"
             BuildableName = "MichaelClipWatch.app"
-            BlueprintName = "MichaelClipWatch"
             ReferencedContainer = "container:MichaelClip.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

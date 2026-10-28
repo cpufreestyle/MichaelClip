@@ -39,6 +39,7 @@
 		A1000000000000000000000C /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* SettingsViews.swift */; };
 		A1000000000000000000000D /* DevicesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* DevicesViews.swift */; };
 		A1000000000000000000000E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* Assets.xcassets */; };
+		ZQ100000000000000000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* Assets.xcassets */; };
 		A1000000000000000000000F /* MainMenuManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* MainMenuManager.swift */; };
 		A10000000000000000000010 /* MichaelCliOS/MichaelClipIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MichaelCliOS/MichaelClipIOSApp.swift */; };
 		A10000000000000000000011 /* PasteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* PasteStore.swift */; };
@@ -371,6 +372,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ZQ100000000000000000000D /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -378,6 +380,7 @@
 		isa = PBXResourcesBuildPhase;
 		buildActionMask = 2147483647;
 		files = (
+			ZQ100000000000000000000D /* Assets.xcassets in Resources */,
 		);
 		runOnlyForDeploymentPostprocessing = 0;
 	};
