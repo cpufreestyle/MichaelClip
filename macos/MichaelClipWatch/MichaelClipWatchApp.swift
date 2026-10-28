@@ -10,6 +10,7 @@ import WatchKit
 struct MichaelClipWatchApp: App {
     @StateObject private var theme = ThemeStore.shared
     @StateObject private var store = PasteStore.shared
+    @StateObject private var sync = WatchSyncService.shared
 
     var body: some Scene {
         WindowGroup {
@@ -18,6 +19,7 @@ struct MichaelClipWatchApp: App {
                 .environmentObject(store)
                 .onAppear {
                     AppPaths.ensureAllExist()
+                    sync.start()
                 }
         }
     }
@@ -93,6 +95,15 @@ struct WatchDevicesView: View {
 
     var body: some View {
         List {
+            Section {
+                WatchLocalPairingSection(scheme: scheme)
+                if let sync = BonjourService.shared.advertiseError {
+                    Text(sync)
+                        .font(AppFont.sidePasteTime(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+            }
+
             if bonjour.discovered.isEmpty {
                 Text(L10n.noConnectedDevices)
                     .font(AppFont.tips(scheme))
@@ -261,3 +272,30 @@ struct WatchAboutView: View {
     }
 }
 
+
+// MARK: - Local pairing code section
+
+struct WatchLocalPairingSection: View {
+    let scheme: ColorScheme
+    @ObservedObject private var pairingCode = PairingCode.shared
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.yourPairingCode)
+                    .font(AppFont.sidePasteTime(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                Text(pairingCode.current.isEmpty ? "------" : pairingCode.current)
+                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.onSurface(scheme))
+            }
+            Spacer()
+            Button {
+                PairingCode.shared.rotate()
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+}

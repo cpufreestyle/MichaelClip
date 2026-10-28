@@ -58,6 +58,7 @@
 		A10000000000000000000034 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* SyncClient.swift */; };
 		A10000000000000000000036 /* IOSPasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* IOSPasteboardService.swift */; };
 	ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */; };
+	ZQ100000000000000000000F /* WatchSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ100000000000000000000E /* WatchSyncService.swift */; };
 	ZQ100000000000000000000B /* MichaelClipWatchHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */; };
 	ZQ100000000000000000000C /* MichaelClipWatch.app in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000001 /* MichaelClipWatch.app */; };
 /* End PBXBuildFile section */
@@ -100,6 +101,7 @@
 	ZQ1000000000000000000002 /* MichaelClipWatchHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatchHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 	ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchApp.swift; sourceTree = "<group>"; };
 	ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchHostApp.swift; sourceTree = "<group>"; };
+	ZQ100000000000000000000E /* WatchSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -214,6 +216,7 @@
 		isa = PBXGroup;
 		children = (
 			ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */,
+			ZQ100000000000000000000E /* WatchSyncService.swift */,
 		);
 		path = MichaelClipWatch;
 		sourceTree = "<group>";
@@ -483,6 +486,7 @@
 				926454063090ED39003CF6A3 /* ThemeStore.swift in Sources */,
 				926454073090ED39003CF6A3 /* PlatformService.swift in Sources */,
 				ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */,
+				ZQ100000000000000000000F /* WatchSyncService.swift in Sources */,
 		);
 		runOnlyForDeploymentPostprocessing = 0;
 	};
