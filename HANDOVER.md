@@ -162,8 +162,9 @@ Android↔Mac 双向配对实测：双向 `/sync/trust` 校验均返回 `"ok"`�
   同步服务（首选端口 13129，被占时自动回退临时端口，TXT 与 /sync/syncInfo 均
   报告实际端口），路由 /sync/syncInfo、/sync/showPairingCode、/sync/trust、
   /sync/paste、/pull/paste 全部可用；设备页顶部显示本机配对码。
-- `MichaelClipWatchHost`：iOS 伴随壳（`com.michaelqiu.clip.watch.host`），
-  只用于把 watch app 嵌到 `Watch/` 目录安装，界面是引导页。
+- ~~`MichaelClipWatchHost`~~：iOS 伴随壳已于 2026-10-29 删除（手表 app 直装
+  实体表不经过它）；watch bundle id 仍保留 `…host.watch` 前缀，避免占用免费
+  账号的 app id 配额。
 
 验证结果：watchOS 模拟器（Series 12 46mm）安装并启动成功，粘贴板列表渲染正常；
 iOS 模拟器（iPhone 17e）安装并启动成功；macOS / iOS 原有 target 构建回归通过。

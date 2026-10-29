@@ -59,8 +59,6 @@
 		A10000000000000000000036 /* IOSPasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* IOSPasteboardService.swift */; };
 	ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */; };
 	ZQ100000000000000000000F /* WatchSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ100000000000000000000E /* WatchSyncService.swift */; };
-	ZQ100000000000000000000B /* MichaelClipWatchHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */; };
-	ZQ100000000000000000000C /* MichaelClipWatch.app in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000001 /* MichaelClipWatch.app */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -98,9 +96,7 @@
 		B10000000000000000000034 /* SyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncClient.swift; sourceTree = "<group>"; };
 		B10000000000000000000036 /* IOSPasteboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPasteboardService.swift; sourceTree = "<group>"; };
 	ZQ1000000000000000000001 /* MichaelClipWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
-	ZQ1000000000000000000002 /* MichaelClipWatchHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatchHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 	ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchApp.swift; sourceTree = "<group>"; };
-	ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchHostApp.swift; sourceTree = "<group>"; };
 	ZQ100000000000000000000E /* WatchSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -128,7 +124,6 @@
 				D10000000000000000000002 /* MichaelClip */,
 				D10000000000000000000009 /* MichaelCliOS */,
 			ZQ1000000000000000000005 /* MichaelClipWatch */,
-			ZQ1000000000000000000006 /* MichaelClipWatchHost */,
 				D10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -157,7 +152,6 @@
 				B1000000000000000000000F /* MichaelClip.app */,
 				B10000000000000000000012 /* MichaelCliOS.app */,
 			ZQ1000000000000000000001 /* MichaelClipWatch.app */,
-			ZQ1000000000000000000002 /* MichaelClipWatchHost.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -219,14 +213,6 @@
 			ZQ100000000000000000000E /* WatchSyncService.swift */,
 		);
 		path = MichaelClipWatch;
-		sourceTree = "<group>";
-	};
-	ZQ1000000000000000000006 /* MichaelClipWatchHost */ = {
-		isa = PBXGroup;
-		children = (
-			ZQ1000000000000000000004 /* MichaelClipWatchHostApp.swift */,
-		);
-		path = MichaelClipWatchHost;
 		sourceTree = "<group>";
 	};
 		D1000000000000000000000A /* Sync */ = {
@@ -300,25 +286,6 @@
 		productReference = ZQ1000000000000000000001 /* MichaelClipWatch.app */;
 		productType = "com.apple.product-type.application";
 	};
-	ZQ2000000000000000000002 /* MichaelClipWatchHost */ = {
-		isa = PBXNativeTarget;
-		buildConfigurationList = ZQ3000000000000000000002 /* Build configuration list for PBXNativeTarget "MichaelClipWatchHost" */;
-		buildPhases = (
-			ZQ6000000000000000000002 /* Sources */,
-			C10000000000000000000001 /* Frameworks */,
-			G10000000000000000000002 /* Resources */,
-			ZQ1000000000000000000007 /* Embed Frameworks */,
-		);
-		buildRules = (
-		);
-		dependencies = (
-			ZQ5000000000000000000001 /* PBXTargetDependency */,
-		);
-		name = MichaelClipWatchHost;
-		productName = MichaelClipWatchHost;
-		productReference = ZQ1000000000000000000002 /* MichaelClipWatchHost.app */;
-		productType = "com.apple.product-type.application";
-	};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -345,21 +312,8 @@
 				E20000000000000000000001 /* MichaelClip */,
 				E30000000000000000000002 /* MichaelCliOS */,
 			ZQ2000000000000000000001 /* MichaelClipWatch */,
-			ZQ2000000000000000000002 /* MichaelClipWatchHost */,
 			);
 		};
-	ZQ5000000000000000000001 /* PBXTargetDependency */ = {
-		isa = PBXTargetDependency;
-		target = ZQ2000000000000000000001 /* MichaelClipWatch */;
-		targetProxy = ZQ5000000000000000000002 /* PBXContainerItemProxy */;
-	};
-	ZQ5000000000000000000002 /* PBXContainerItemProxy */ = {
-		isa = PBXContainerItemProxy;
-		containerPortal = H10000000000000000000001 /* Project object */;
-		proxyType = 1;
-		remoteGlobalIDString = ZQ2000000000000000000001 /* MichaelClipWatch */;
-		remoteInfo = MichaelClipWatch;
-	};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -385,17 +339,6 @@
 		files = (
 			ZQ100000000000000000000D /* Assets.xcassets in Resources */,
 		);
-		runOnlyForDeploymentPostprocessing = 0;
-	};
-	ZQ1000000000000000000007 /* Embed Frameworks */ = {
-		isa = PBXCopyFilesBuildPhase;
-		buildActionMask = 3221225472;
-		dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
-		dstSubfolderSpec = 16;
-		files = (
-			ZQ100000000000000000000C /* MichaelClipWatch.app in Embed Frameworks */,
-		);
-		name = "Embed Watch Content";
 		runOnlyForDeploymentPostprocessing = 0;
 	};
 /* End PBXResourcesBuildPhase section */
@@ -487,14 +430,6 @@
 				926454073090ED39003CF6A3 /* PlatformService.swift in Sources */,
 				ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */,
 				ZQ100000000000000000000F /* WatchSyncService.swift in Sources */,
-		);
-		runOnlyForDeploymentPostprocessing = 0;
-	};
-	ZQ6000000000000000000002 /* Sources */ = {
-		isa = PBXSourcesBuildPhase;
-		buildActionMask = 2147483647;
-		files = (
-			ZQ100000000000000000000B /* MichaelClipWatchHostApp.swift in Sources */,
 		);
 		runOnlyForDeploymentPostprocessing = 0;
 	};
@@ -732,7 +667,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host;
 				LD_RUNPATH_SEARCH_PATHS = (
 				"$(inherited)",
 				"@executable_path/Frameworks",
@@ -763,7 +697,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host;
 				LD_RUNPATH_SEARCH_PATHS = (
 				"$(inherited)",
 				"@executable_path/Frameworks",
@@ -778,65 +711,6 @@
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
-		};
-		name = Release;
-	};
-	ZQ4000000000000000000003 /* Debug */ = {
-		isa = XCBuildConfiguration;
-		buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host.watch;
-				LD_RUNPATH_SEARCH_PATHS = (
-				"$(inherited)",
-				"@executable_path/Frameworks",
-				);
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-		};
-		name = Debug;
-	};
-	ZQ4000000000000000000004 /* Release */ = {
-		isa = XCBuildConfiguration;
-		buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = MichaelClip/mc-ios.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.michaelqiu.clip.watch.host.watch;
-				LD_RUNPATH_SEARCH_PATHS = (
-				"$(inherited)",
-				"@executable_path/Frameworks",
-				);
-				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.michaelqiu.clip.watch.host;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				SWIFT_COMPILATION_MODE = wholemodule;
 		};
 		name = Release;
 	};
@@ -875,15 +749,6 @@
 		buildConfigurations = (
 			ZQ4000000000000000000001 /* Debug */,
 			ZQ4000000000000000000002 /* Release */,
-		);
-		defaultConfigurationIsVisible = 0;
-		defaultConfigurationName = Release;
-	};
-	ZQ3000000000000000000002 /* Build configuration list for PBXNativeTarget "MichaelClipWatchHost" */ = {
-		isa = XCConfigurationList;
-		buildConfigurations = (
-			ZQ4000000000000000000003 /* Debug */,
-			ZQ4000000000000000000004 /* Release */,
 		);
 		defaultConfigurationIsVisible = 0;
 		defaultConfigurationName = Release;
