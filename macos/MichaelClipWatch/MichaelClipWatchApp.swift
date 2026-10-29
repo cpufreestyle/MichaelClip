@@ -11,6 +11,7 @@ struct MichaelClipWatchApp: App {
     @StateObject private var theme = ThemeStore.shared
     @StateObject private var store = PasteStore.shared
     @StateObject private var sync = WatchSyncService.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -20,6 +21,13 @@ struct MichaelClipWatchApp: App {
                 .onAppear {
                     AppPaths.ensureAllExist()
                     sync.start()
+                }
+                .onChange(of: scenePhase) { phase in
+                    // Suspension can silently kill the listener; make sure the
+                    // sync service is back whenever the app is frontmost again.
+                    if phase == .active {
+                        sync.start()
+                    }
                 }
         }
     }

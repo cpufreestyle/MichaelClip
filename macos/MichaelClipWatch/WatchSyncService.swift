@@ -23,6 +23,9 @@ final class WatchSyncService: ObservableObject {
     private var triedFallback = false
 
     func start() {
+        // Idempotent: scenePhase calls this on every activation, but a live
+        // listener should keep its port and Bonjour record untouched.
+        guard !isRunning else { return }
         stop()
         triedFallback = false
         startListener(port: preferredPort)
