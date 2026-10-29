@@ -134,6 +134,17 @@ final class WatchSyncService: ObservableObject {
             connection.cancel()
             return
         }
+        var headers: [String: String] = [:]
+        if let headRange = request.range(of: "\r\n\r\n") {
+            for line in request[request.startIndex..<headRange.lowerBound].components(separatedBy: "\r\n").dropFirst() {
+                if let colon = line.firstIndex(of: ":") {
+                    headers[String(line[..<colon]).lowercased()] =
+                        String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+        }
+        let peerToken = headers["x-mc-token"] ?? ""
+        let originId = headers["x-mc-origin"] ?? "unknown"
         let lines = request.components(separatedBy: "\r\n")
         guard let requestLine = lines.first else { connection.cancel(); return }
         let parts = requestLine.split(separator: " ")
@@ -149,9 +160,10 @@ final class WatchSyncService: ObservableObject {
             body = ""
         }
 
-        let (status, payload) = route(method: method, path: path, body: body)
+        let (status, payload) = route(method: method, path: path, body: body,
+                                      peerToken: peerToken, originId: originId)
 
-        let headers = [
+        let responseHeaders = [
             "HTTP/1.1 " + status,
             "Content-Type: application/json",
             "Content-Length: " + String(payload.count),
@@ -159,14 +171,21 @@ final class WatchSyncService: ObservableObject {
             "",
             "",
         ].joined(separator: "\r\n")
-        var response = Data(headers.utf8)
+        var response = Data(responseHeaders.utf8)
         response.append(payload)
         connection.send(content: response, completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
 
-    private func route(method: String, path: String, body: String) -> (String, Data) {
+    private func route(method: String, path: String, body: String,
+                       peerToken: String = "", originId: String = "unknown") -> (String, Data) {
+        // Same gate as the desktop server: sync routes need a pairing token.
+        if path == "/sync/paste" || path == "/pull/paste" {
+            guard PeerTokens.isValid(token: peerToken, for: originId) else {
+                return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
+            }
+        }
         switch (method, path) {
         case ("GET", "/sync/syncInfo"):
             let info = SyncInfo.local(port: port)
@@ -184,7 +203,7 @@ final class WatchSyncService: ObservableObject {
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                WatchPasteInbox.shared.accept(json)
+                WatchPasteInbox.shared.accept(json, originId: originId)
             }
             return ok(Data("\"ok\"".utf8))
         case ("POST", "/pull/paste"):
@@ -214,7 +233,8 @@ final class WatchSyncService: ObservableObject {
             peerId = pairing["signPublicKey"] as? String ?? ""
         }
         PairingCode.shared.grant(peerId)
-        return ok(Data("\"ok\"".utf8))
+        let token = PeerTokens.issue(for: peerId)
+        return ok(try? JSONEncoder().encode(["token": token]))
     }
 
     private func ok(_ payload: Data?) -> (String, Data) {
@@ -230,7 +250,7 @@ final class WatchPasteInbox: ObservableObject {
 
     @Published var received: [PasteData] = []
 
-    func accept(_ json: [String: Any]) {
+    func accept(_ json: [String: Any], originId: String = "") {
         guard let hash = json["hash"] as? String else { return }
         let type = PasteType(rawValue: (json["pasteType"] as? Int) ?? -1) ?? .invalid
 

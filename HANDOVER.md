@@ -198,6 +198,30 @@ xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClipWatch \
 - 真机构建当前报 "No Accounts"：iOS 老 target 同样报，是 Xcode 账号会话过期，
   在 Xcode Settings > Accounts 重新登录后按 iOS 真机流程签名即可。
 
+## 8.5 安全与自动同步（2026-10-30）
+
+同步协议在原来"6 位配对码"之上补了真正的访问控制：
+
+- **PeerTokens**（`macos/MichaelClip/Sync/PeerTokens.swift`、watch 同名副本、
+  `android/.../core/PeerTokens.java`）：`/sync/trust` 成功后服务端下发随机
+  token（HTTP body `{"token":"..."}`），之后 `/sync/paste` 和 `/pull/paste`
+  必须带 `X-MC-Token` + `X-MC-Origin` 头，否则 403。token 持久化，设备被
+  forget 时同时吊销。
+- **PairingClient** 配对成功后把对端发的 token 存进 KnownPeers（新字段
+  `peerToken`）；`SyncClient.pushPaste` 自动带上。旧记录 token 为空，需
+  重新配对一次才能继续推送。
+- **PasteRelay**：本地复制或收到推送后自动转发给其他所有已配对设备
+  （单跳：排除 origin，接收端按 hash 去重防环）。Mac 的挂钩在
+  `PasteboardService.onChange`，iOS 在 `IOSPasteboardService.capture`，
+  Android 在 MainActivity 的 clipboard poll 和 SyncServer 接收路径。
+- watchOS：手表 target 需 `INFOPLIST_KEY_WKWatchOnly = YES`，否则删除
+  companion 后模拟器装机报 "must specify WKCompanionAppBundleIdentifier"。
+- watch 模拟器上 mDNS 代理可能失效（`DNS Error: ServiceNotRunning`），
+  表现为服务监听成功但广播失败；重启模拟器或用真表验证。
+- Android 12+ adb 冷启动可能在 onCreate 里 start FGS 被拒
+  （BackgroundServiceStartNotAllowedException），已改为 handler.post 延迟
+  启动 + try/catch。LAN 403/200 行为已在实体三星上验证。
+
 ## 9. 快速排障
 
 ```bash

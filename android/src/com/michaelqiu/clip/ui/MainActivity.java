@@ -1,6 +1,9 @@
 package com.michaelqiu.clip.ui;
 
 import android.app.Activity;
+
+import com.michaelqiu.clip.core.DeviceIdentity;
+import com.michaelqiu.clip.core.PasteRelay;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.ClipboardManager;
@@ -66,8 +69,15 @@ public final class MainActivity extends Activity {
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        PasteStore.get(MainActivity.this).add(
-                                new PasteData(System.currentTimeMillis(), item, item.type()));
+                        PasteData fresh = new PasteData(System.currentTimeMillis(), item, item.type());
+                        fresh.appInstanceId = DeviceIdentity.appInstanceId();
+                        fresh.source = "Android";
+                        fresh.hash = item.hash;
+                        fresh.size = item.size;
+                        fresh.createTime = fresh.id;
+                        PasteStore.get(MainActivity.this).add(fresh);
+                        // Auto-sync: a fresh local copy goes to every paired device.
+                        PasteRelay.get().forward(MainActivity.this, fresh, DeviceIdentity.appInstanceId());
                         reloadFromStore();
                         applyFilter();
                     }
@@ -85,9 +95,22 @@ public final class MainActivity extends Activity {
 
         SyncServer.get().start(13129);
         // The foreground service keeps the server and mDNS advertisement alive
-        // after this Activity goes to the background.
-        startService(new Intent(this, com.michaelqiu.clip.core.SyncService.class));
-        startService(new Intent(this, com.michaelqiu.clip.core.BonjourService.class));
+        // after this Activity goes to the background. Android 12+ blocks
+        // background FGS starts, and an adb-launched activity can be treated
+        // as background at onCreate; defer to onResume via posted runnables.
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    startForegroundService(new Intent(MainActivity.this,
+                            com.michaelqiu.clip.core.SyncService.class));
+                } catch (Exception e) {
+                    android.util.Log.w("MainActivity", "fgs start denied", e);
+                }
+                startService(new Intent(MainActivity.this,
+                        com.michaelqiu.clip.core.BonjourService.class));
+            }
+        });
 
         store = ClipboardStore.get(this);
         search = (EditText) findViewById(R.id.search);

@@ -116,6 +116,17 @@ public final class SyncServer {
             String method = parts[0];
             String path = parts[1];
 
+            String peerToken = "";
+            String originId = "unknown";
+            for (int i = 1; i < headLines.length; i++) {
+                int colon = headLines[i].indexOf(':');
+                if (colon <= 0) continue;
+                String name = headLines[i].substring(0, colon).trim().toLowerCase();
+                String value = headLines[i].substring(colon + 1).trim();
+                if (name.equals("x-mc-token")) peerToken = value;
+                if (name.equals("x-mc-origin")) originId = value;
+            }
+
             int contentLength = 0;
             for (int i = 1; i < headLines.length; i++) {
                 String ln = headLines[i].toLowerCase();
@@ -133,7 +144,7 @@ public final class SyncServer {
             }
             String body = new String(bodyBytes, 0, Math.max(read, 0), StandardCharsets.UTF_8);
 
-            HttpResponse resp = route(method, path, body);
+            HttpResponse resp = route(method, path, body, peerToken, originId);
             byte[] out = resp.body.getBytes(StandardCharsets.UTF_8);
             OutputStream os = s.getOutputStream();
             String headers = resp.statusLine + CRLF
@@ -205,14 +216,27 @@ public final class SyncServer {
             }
             PairingCode.get().grant(peerId);
             Log.i(TAG, "trust granted to " + peerId);
-            return HttpResponse.ok("\"ok\"");
+            JSONObject resp = new JSONObject();
+            try {
+                resp.put("token", PeerTokens.issue(AppContext.get(), peerId));
+            } catch (Exception ignored) {}
+            return HttpResponse.ok(resp.toString());
         } catch (Exception e) {
             Log.w(TAG, "trust failed", e);
             return HttpResponse.badRequest("malformed trust request");
         }
     }
 
-    private HttpResponse route(String method, String path, String body) {
+    private HttpResponse route(String method, String path, String body,
+                               String peerToken, String originId) {
+        // Sync routes carry clipboard content: require a pairing token.
+        // Discovery and pairing itself stay open.
+        if ("/sync/paste".equals(path) || "/pull/paste".equals(path)) {
+            if (!PeerTokens.isValid(AppContext.get(), originId, peerToken)) {
+                Log.w(TAG, "rejecting unauthenticated " + path + " from " + originId);
+                return HttpResponse.forbidden("not paired");
+            }
+        }
         if ("GET".equals(method) && "/sync/syncInfo".equals(path)) {
             return HttpResponse.ok(SyncInfo.local(port).toString());
         }
@@ -251,6 +275,7 @@ public final class SyncServer {
                 // The pasteboard list is what the user sees, so a push lands
                 // there too and survives a restart.
                 PasteStore.get(AppContext.get()).add(d);
+                PasteRelay.get().forward(AppContext.get(), d, originId);
             } catch (Exception ignored) {}
             return HttpResponse.ok("\"ok\"");
         }

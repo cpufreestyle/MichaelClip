@@ -23,12 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>MinimumOSVersion</key>
-	<string>16.0</string>
-	<key>UIDeviceFamily</key>
-	<array>
-		<integer>1</integer>
-		<integer>2</integer>
-	</array>
+	<string>17.0</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>(c) 2026 Michaelqiu. All rights reserved.</string>
 	<key>NSLocalNetworkUsageDescription</key>

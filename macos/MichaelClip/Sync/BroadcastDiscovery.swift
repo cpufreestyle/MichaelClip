@@ -58,7 +58,8 @@ final class BroadcastDiscovery: ObservableObject {
         do {
             let params = NWParameters.udp
             params.allowLocalEndpointReuse = true
-            let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: Self.probePort)!)
+            let probePort = Self.probePort
+            let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: probePort)!)
             l.newConnectionHandler = { [weak self] conn in
                 conn.start(queue: .main)
                 self?.receive(on: conn)
@@ -66,7 +67,7 @@ final class BroadcastDiscovery: ObservableObject {
             l.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    NSLog("MichaelClip: broadcast listener ready on \(Self.probePort)")
+                    NSLog("MichaelClip: broadcast listener ready on \(probePort)")
                 case .failed(let err):
                     NSLog("MichaelClip: broadcast listener failed \(err)")
                 default:
@@ -90,7 +91,7 @@ final class BroadcastDiscovery: ObservableObject {
                 msg.hasPrefix(magicValue)
             else { return }
             let name = String(msg.dropFirst(magicValue.count + 1))
-            guard !name.isEmpty, name != DeviceIdentity.deviceName else { return }
+            guard !name.isEmpty else { return }
 
             // Answer so the Android peer learns about us too.
             let host = Self.host(of: conn.currentPath?.remoteEndpoint)
@@ -137,7 +138,7 @@ final class BroadcastDiscovery: ObservableObject {
     }
 
     private func record(name: String, host: String?) {
-        guard let host else { return }
+        guard let host, name != DeviceIdentity.deviceName else { return }
         let peer = BroadcastPeer(name: name, host: host, port: Self.probePort)
         if !peers.contains(peer) {
             peers.append(peer)

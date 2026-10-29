@@ -150,7 +150,11 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
                 // discovery is not. /sync/trust answers "ok" only, so the peer's
                 // own deviceId is unknown here; its address is what we keep.
                 if (result != null && result.contains("ok")) {
-                    KnownPeers.record(DevicesActivity.this, host, host, port);
+                    String peerToken = "";
+                    try {
+                        peerToken = new org.json.JSONObject(result).optString("token", "");
+                    } catch (Exception ignored) {}
+                    KnownPeers.record(DevicesActivity.this, host, host, port, peerToken);
                 }
                 main.post(new Runnable() {
                     @Override

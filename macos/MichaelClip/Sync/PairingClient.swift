@@ -81,6 +81,13 @@ final class PairingClient: ObservableObject {
 
         let body = String(data: data, encoding: .utf8) ?? ""
         if http.statusCode == 200 {
+            // The peer returns a one-time token we must present on every
+            // later /sync/paste and /pull/paste call.
+            var peerToken: String?
+            if let resp = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                peerToken = resp["token"] as? String
+            }
+            KnownPeers.savePeerToken(host: host, port: port, token: peerToken ?? "")
             status = "Trusted"
             lastError = nil
             // Remember the address so this peer stays reachable when discovery

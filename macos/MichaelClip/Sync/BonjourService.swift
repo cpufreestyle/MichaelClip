@@ -237,7 +237,7 @@ private extension BonjourService {
         conn.stateUpdateHandler = { [weak self] state in
             if case .ready = state {
                 self?.requestSyncInfo(conn, name: Self.name(of: result))
-            } else if case .failed(let error) = state {
+            } else if case .failed = state {
             }
         }
         conn.start(queue: .main)

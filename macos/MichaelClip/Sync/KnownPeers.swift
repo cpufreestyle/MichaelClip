@@ -12,6 +12,10 @@ enum KnownPeers {
         var host: String
         var port: Int
         let appInstanceId: String
+        /// Token the peer issued us when we paired with it. Empty for legacy
+        /// entries recorded before peer tokens existed; those peers must
+        /// re-pair before we can push to them again.
+        var peerToken: String?
     }
 
     private static let key = "mc.knownPeers"
@@ -26,6 +30,16 @@ enum KnownPeers {
     static func record(_ peer: Peer) {
         var list = all.filter { $0.deviceId != peer.deviceId }
         list.insert(peer, at: 0)
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    /// Stores (or clears) the token a peer issued us at pairing time.
+    static func savePeerToken(host: String, port: Int, token: String) {
+        guard let idx = all.firstIndex(where: { $0.host == host && $0.port == port }) else { return }
+        var list = all
+        list[idx].peerToken = token.isEmpty ? nil : token
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }

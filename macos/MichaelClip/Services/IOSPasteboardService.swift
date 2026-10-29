@@ -102,6 +102,8 @@ final class IOSPasteboardService: ObservableObject {
             remote: false
         )
         PasteStore.shared.add(data)
+        // Auto-sync: a fresh local copy goes to every paired device.
+        PasteRelay.shared.forward(data, originId: DeviceIdentity.appInstanceId)
     }
 
     /// A hash of the clipboard content (image or text), so copying the same item twice does

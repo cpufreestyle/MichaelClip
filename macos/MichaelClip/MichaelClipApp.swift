@@ -89,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // only place a copied item ever lands.
         PasteboardService.shared.onChange = { data in
             PasteStore.shared.add(data)
+            // Auto-sync: a fresh local copy goes to every paired device.
+            PasteRelay.shared.forward(data, originId: DeviceIdentity.appInstanceId)
         }
         startSync()
         startWindowRestorePolling()

@@ -27,6 +27,15 @@ public final class SyncClient {
      * POST /sync/paste. Returns true when the peer answered 200.
      */
     public static boolean pushPaste(String host, int port, PasteData data) {
+        return pushPaste(host, port, data, null);
+    }
+
+    /**
+     * Same push with fan-out metadata: token authenticates us to the peer,
+     * originId names the device that produced the paste so the receiver can
+     * relay to everyone except that origin.
+     */
+    public static boolean pushPaste(String host, int port, PasteData data, String originId) {
         HttpURLConnection conn = null;
         try {
             JSONObject o = new JSONObject();
@@ -56,6 +65,12 @@ public final class SyncClient {
             conn.setReadTimeout(5000);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
+            conn.setRequestProperty("X-MC-Origin",
+                    originId == null ? DeviceIdentity.appInstanceId() : originId);
+            String token = KnownPeers.tokenFor(AppContext.get(), host, port);
+            if (token != null && !token.isEmpty()) {
+                conn.setRequestProperty("X-MC-Token", token);
+            }
             conn.setFixedLengthStreamingMode(payload.length);
 
             OutputStream os = conn.getOutputStream();

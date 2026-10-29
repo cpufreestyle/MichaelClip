@@ -20,6 +20,8 @@
 		926454003090ED39003CF6A3 /* SecureIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* SecureIdentity.swift */; };
 		926454013090ED39003CF6A3 /* PairingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* PairingClient.swift */; };
 		926454023090ED39003CF6A3 /* PasteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* PasteStore.swift */; };
+		926454103090ED39003CF6A3 /* PeerTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000037 /* PeerTokens.swift */; };
+		926454113090ED39003CF6A3 /* PasteRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000038 /* PasteRelay.swift */; };
 		926454033090ED39003CF6A3 /* ColorTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* ColorTokens.swift */; };
 		926454043090ED39003CF6A3 /* SemanticTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* SemanticTokens.swift */; };
 		926454053090ED39003CF6A3 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* DesignTokens.swift */; };
@@ -56,9 +58,12 @@
 		A10000000000000000000031 /* PairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PairingCode.swift */; };
 		A10000000000000000000032 /* KnownPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* KnownPeers.swift */; };
 		A10000000000000000000034 /* SyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* SyncClient.swift */; };
+		A10000000000000000000040 /* PeerTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000037 /* PeerTokens.swift */; };
+		A10000000000000000000041 /* PasteRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000038 /* PasteRelay.swift */; };
 		A10000000000000000000036 /* IOSPasteboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* IOSPasteboardService.swift */; };
 	ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */; };
 	ZQ100000000000000000000F /* WatchSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ100000000000000000000E /* WatchSyncService.swift */; };
+		ZQ1000000000000000000010 /* PeerTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = ZQ1000000000000000000011 /* PeerTokens.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -95,9 +100,12 @@
 		B10000000000000000000032 /* KnownPeers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownPeers.swift; sourceTree = "<group>"; };
 		B10000000000000000000034 /* SyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncClient.swift; sourceTree = "<group>"; };
 		B10000000000000000000036 /* IOSPasteboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPasteboardService.swift; sourceTree = "<group>"; };
+		B10000000000000000000037 /* PeerTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerTokens.swift; sourceTree = "<group>"; };
+		B10000000000000000000038 /* PasteRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteRelay.swift; sourceTree = "<group>"; };
 	ZQ1000000000000000000001 /* MichaelClipWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MichaelClipWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 	ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MichaelClipWatchApp.swift; sourceTree = "<group>"; };
 	ZQ100000000000000000000E /* WatchSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncService.swift; sourceTree = "<group>"; };
+	ZQ1000000000000000000011 /* PeerTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeerTokens.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -211,6 +219,7 @@
 		children = (
 			ZQ1000000000000000000003 /* MichaelClipWatchApp.swift */,
 			ZQ100000000000000000000E /* WatchSyncService.swift */,
+			ZQ1000000000000000000011 /* PeerTokens.swift */,
 		);
 		path = MichaelClipWatch;
 		sourceTree = "<group>";
@@ -219,6 +228,8 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000020 /* SyncProtocol.swift */,
+			B10000000000000000000037 /* PeerTokens.swift */,
+			B10000000000000000000038 /* PasteRelay.swift */,
 				B10000000000000000000021 /* DeviceIdentity.swift */,
 				B10000000000000000000032 /* KnownPeers.swift */,
 				B10000000000000000000022 /* BonjourService.swift */,
@@ -354,6 +365,8 @@
 				A10000000000000000000012 /* TrayAndShortcuts.swift in Sources */,
 				A10000000000000000000023 /* SyncServer.swift in Sources */,
 				A10000000000000000000034 /* SyncClient.swift in Sources */,
+				A10000000000000000000040 /* PeerTokens.swift in Sources */,
+				A10000000000000000000041 /* PasteRelay.swift in Sources */,
 				A10000000000000000000025 /* PairingClient.swift in Sources */,
 				A10000000000000000000031 /* PairingCode.swift in Sources */,
 				A10000000000000000000024 /* SecureIdentity.swift in Sources */,
@@ -397,6 +410,8 @@
 				926454003090ED39003CF6A3 /* SecureIdentity.swift in Sources */,
 				926454013090ED39003CF6A3 /* PairingClient.swift in Sources */,
 				926454023090ED39003CF6A3 /* PasteStore.swift in Sources */,
+				926454103090ED39003CF6A3 /* PeerTokens.swift in Sources */,
+				926454113090ED39003CF6A3 /* PasteRelay.swift in Sources */,
 				926454033090ED39003CF6A3 /* ColorTokens.swift in Sources */,
 				926454043090ED39003CF6A3 /* SemanticTokens.swift in Sources */,
 				926454053090ED39003CF6A3 /* DesignTokens.swift in Sources */,
@@ -430,6 +445,7 @@
 				926454073090ED39003CF6A3 /* PlatformService.swift in Sources */,
 				ZQ100000000000000000000A /* MichaelClipWatchApp.swift in Sources */,
 				ZQ100000000000000000000F /* WatchSyncService.swift in Sources */,
+				ZQ1000000000000000000010 /* PeerTokens.swift in Sources */,
 		);
 		runOnlyForDeploymentPostprocessing = 0;
 	};
@@ -667,6 +683,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKWatchOnly = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 				"$(inherited)",
 				"@executable_path/Frameworks",
@@ -697,6 +714,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = MichaelClip;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "(c) 2026 Michaelqiu. All rights reserved.";
+				INFOPLIST_KEY_WKWatchOnly = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 				"$(inherited)",
 				"@executable_path/Frameworks",

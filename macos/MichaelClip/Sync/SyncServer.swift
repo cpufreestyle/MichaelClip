@@ -80,6 +80,18 @@ final class SyncServer: ObservableObject {
             connection.cancel()
             return
         }
+        // Pull the auth headers before the body is split off.
+        var headers: [String: String] = [:]
+        if let headRange = request.range(of: "\r\n\r\n") {
+            for line in request[request.startIndex..<headRange.lowerBound].components(separatedBy: "\r\n").dropFirst() {
+                if let colon = line.firstIndex(of: ":") {
+                    headers[String(line[..<colon]).lowercased()] =
+                        String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+        }
+        let peerToken = headers["x-mc-token"] ?? ""
+        let originId = headers["x-mc-origin"] ?? "unknown"
 
         let lines = request.components(separatedBy: "\r\n")
         guard let requestLine = lines.first else {
@@ -104,9 +116,10 @@ final class SyncServer: ObservableObject {
             body = ""
         }
 
-        let (status, payload) = route(method: method, path: path, body: body)
+        let (status, payload) = route(method: method, path: path, body: body,
+                                      peerToken: peerToken, originId: originId)
 
-        let headers = [
+        let responseHeaders = [
             "HTTP/1.1 " + status,
             "Content-Type: application/json",
             "Content-Length: " + String(payload.count),
@@ -115,7 +128,7 @@ final class SyncServer: ObservableObject {
             "",
         ].joined(separator: "\r\n")
 
-        var response = Data(headers.utf8)
+        var response = Data(responseHeaders.utf8)
         response.append(payload)
 
         connection.send(content: response, completion: .contentProcessed { _ in
@@ -123,8 +136,18 @@ final class SyncServer: ObservableObject {
         })
     }
 
-    private func route(method: String, path: String, body: String) -> (String, Data) {
+    private func route(method: String, path: String, body: String,
+                       peerToken: String = "", originId: String = "unknown") -> (String, Data) {
         let info = SyncInfo.local(port: port)
+
+        // The sync routes carry clipboard content, so they require a token
+        // from a completed pairing. Discovery and pairing itself stay open.
+        if path == "/sync/paste" || path == "/pull/paste" {
+            guard PeerTokens.isValid(token: peerToken, for: originId) else {
+                NSLog("MichaelClip: rejecting unauthenticated \(path) from \(originId)")
+                return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
+            }
+        }
 
         switch (method, path) {
         case ("GET", "/sync/syncInfo"):
@@ -152,7 +175,7 @@ final class SyncServer: ObservableObject {
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                PasteInbox.shared.accept(json)
+                PasteInbox.shared.accept(json, originId: originId)
             }
             return ok(Data("\"ok\"".utf8))
 
@@ -191,7 +214,10 @@ final class SyncServer: ObservableObject {
         }
         PairingCode.shared.grant(peerId)
         NSLog("MichaelClip: trust granted to \(peerId)")
-        return ok(Data("\"ok\"".utf8))
+        // Hand the peer a token it must present on every later /sync/paste
+        // and /pull/paste call; that is what actually gates the sync data.
+        let token = PeerTokens.issue(for: peerId)
+        return ok(try? JSONEncoder().encode(["token": token]))
     }
 
     private func ok(_ payload: Data?) -> (String, Data) {
@@ -246,7 +272,7 @@ final class PasteInbox: ObservableObject {
 
     @Published var received: [PasteData] = []
 
-    func accept(_ json: [String: Any]) {
+    func accept(_ json: [String: Any], originId: String = "") {
         guard let hash = json["hash"] as? String else { return }
         let type = PasteType(rawValue: (json["pasteType"] as? Int) ?? -1) ?? .invalid
 
@@ -285,6 +311,10 @@ final class PasteInbox: ObservableObject {
         if ConfigStore.shared.config.enableClipboardRelay {
             PasteboardService.shared.writeToClipboard(item)
         }
+        // Fan out to every other paired device, single hop: the origin is
+        // excluded so the item never loops, and `remote` tagging keeps a
+        // rebroadcast from being captured again locally.
+        PasteRelay.shared.forward(data, originId: originId)
     }
 
     func pullListJSON() -> Data? {
