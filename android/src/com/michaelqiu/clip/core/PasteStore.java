@@ -41,8 +41,20 @@ public final class PasteStore {
         return new ArrayList<PasteData>(items);
     }
 
-    /** Adds at the top and persists. */
+    /**
+     * Adds at the top and persists. A copy that arrives from a relay within a
+     * couple of seconds of the item it duplicates is dropped: the fan-out sends
+     * every paste to every other peer, so without this the list fills with
+     * copies of the same content.
+     */
     public synchronized void add(PasteData data) {
+        if (!items.isEmpty()) {
+            PasteData first = items.get(0);
+            if (first.hash != null && first.hash.equals(data.hash)
+                    && Math.abs(first.createTime - data.createTime) < 2000) {
+                return;
+            }
+        }
         items.add(0, data);
         while (items.size() > MAX_ITEMS) {
             items.remove(items.size() - 1);

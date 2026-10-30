@@ -214,6 +214,15 @@ xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClipWatch \
   （单跳：排除 origin，接收端按 hash 去重防环）。Mac 的挂钩在
   `PasteboardService.onChange`，iOS 在 `IOSPasteboardService.capture`，
   Android 在 MainActivity 的 clipboard poll 和 SyncServer 接收路径。
+- **Relay 的身份对不上（本轮修复）**：`PairingClient.trust` 原来把
+  `appInstanceId` 记成**本机** id，而 relay 是按 `appInstanceId` 排除 origin
+  的，两边永远对不上 —— 结果是 Mac 收到的推送会被原样转回 iPhone，Android
+  侧按 `host:port` 存对端、也是拿 UUID 去比，同样失效。现在配对时把对端的
+  `appInstanceId` 一起记入 KnownPeers（Apple 端走 `peerAppInstanceId` 参数，
+  Android 端从 mDNS 解析出的 `appInfo` 带下去），relay 排除 origin 才真正
+  生效。旧记录的 `appInstanceId` 是本机 id，重配一次即修复。
+- Android `PasteStore.add` 原来没有去重，relay 回灌会让同一条内容重复入列；
+  已按 Apple 端同样的 hash + 2 秒窗口去重。
 - watchOS：手表 target 需 `INFOPLIST_KEY_WKWatchOnly = YES`，否则删除
   companion 后模拟器装机报 "must specify WKCompanionAppBundleIdentifier"。
 - watch 模拟器上 mDNS 代理可能失效（`DNS Error: ServiceNotRunning`），

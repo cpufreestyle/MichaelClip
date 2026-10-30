@@ -693,7 +693,8 @@ struct IOSDeviceDetailView: View {
     private func pair() {
         Task {
             do {
-                try await pairing.trust(host: host, port: port, token: code)
+                try await pairing.trust(host: host, port: port, token: code,
+                                     peerAppInstanceId: device.endpoint.appInfo.appInstanceId)
                 result = L10n.paired
                 // Remember the address so the peer stays reachable when
                 // discovery is not.

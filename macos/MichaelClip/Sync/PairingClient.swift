@@ -38,7 +38,7 @@ final class PairingClient: ObservableObject {
 
     // MARK: /sync/trust, mirrors SyncClientApi.trust
 
-    func trust(host: String, port: Int, token: String) async throws {
+    func trust(host: String, port: Int, token: String, peerAppInstanceId: String = "") async throws {
         // Validate the digits as typed: a code may start with zero, and
         // converting to Int first would drop that zero and make a valid
         // 6-digit code look 5 digits long.
@@ -92,14 +92,15 @@ final class PairingClient: ObservableObject {
             lastError = nil
             // Remember the address so this peer stays reachable when discovery
             // is not (router multicast isolation, sleeping phone, dead mDNSd).
-            // /sync/trust answers with "ok" only, so the peer's own deviceId is
-            // not known here; its address is what we actually need to keep.
+            // The app instance id has to be the peer's, not ours: the relay
+            // excludes the origin by comparing it, and recording our own id
+            // makes every forwarded paste come straight back to us.
             KnownPeers.record(KnownPeers.Peer(
                 deviceId: host,
                 deviceName: host,
                 host: host,
                 port: port,
-                appInstanceId: DeviceIdentity.appInstanceId
+                appInstanceId: peerAppInstanceId.isEmpty ? host : peerAppInstanceId
             ))
         } else {
             status = "Rejected"

@@ -20,17 +20,24 @@ public final class KnownPeers {
         public final String deviceId;
         public final String host;
         public final int port;
+        /** The peer's app instance id, used to exclude the origin on relay. */
+        public final String appInstanceId;
         /** Token the peer issued us when we paired; empty for legacy rows. */
         public final String peerToken;
 
         Peer(String deviceId, String host, int port) {
-            this(deviceId, host, port, "");
+            this(deviceId, host, port, "", "");
         }
 
-        Peer(String deviceId, String host, int port, String peerToken) {
+        Peer(String deviceId, String host, int port, String appInstanceId) {
+            this(deviceId, host, port, appInstanceId, "");
+        }
+
+        Peer(String deviceId, String host, int port, String appInstanceId, String peerToken) {
             this.deviceId = deviceId;
             this.host = host;
             this.port = port;
+            this.appInstanceId = appInstanceId == null ? "" : appInstanceId;
             this.peerToken = peerToken == null ? "" : peerToken;
         }
     }
@@ -52,6 +59,7 @@ public final class KnownPeers {
                 JSONObject o = arr.getJSONObject(i);
                 out.add(new Peer(o.getString("deviceId"),
                         o.getString("host"), o.getInt("port"),
+                        o.optString("appInstanceId", ""),
                         o.optString("peerToken", "")));
             }
         } catch (Exception ignored) {}
@@ -64,6 +72,11 @@ public final class KnownPeers {
 
     /** Records a peer together with the token it issued us at pairing time. */
     public static void record(Context c, String deviceId, String host, int port, String peerToken) {
+        record(c, deviceId, host, port, "", peerToken);
+    }
+
+    public static void record(Context c, String deviceId, String host, int port,
+                              String appInstanceId, String peerToken) {
         java.util.List<Peer> keep = new java.util.ArrayList<Peer>();
         for (Peer p : all(c)) {
             if (!p.deviceId.equals(deviceId)) keep.add(p);
@@ -74,6 +87,9 @@ public final class KnownPeers {
             first.put("deviceId", deviceId);
             first.put("host", host);
             first.put("port", port);
+            if (appInstanceId != null && !appInstanceId.isEmpty()) {
+                first.put("appInstanceId", appInstanceId);
+            }
             if (peerToken != null && !peerToken.isEmpty()) first.put("peerToken", peerToken);
             arr.put(first);
             for (Peer p : keep) {

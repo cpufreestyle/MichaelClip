@@ -239,7 +239,8 @@ private struct DeviceCard: View {
                 TextField(L10n.pairingCodePlaceholder, text: $sasCode)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 110)
-                PairButton(sasCode: sasCode, pairing: pairing, host: host, port: port, scheme: scheme)
+                PairButton(sasCode: sasCode, pairing: pairing, host: host, port: port,
+                           peerAppInstanceId: device.endpoint.appInfo.appInstanceId, scheme: scheme)
 
                 Button {
                     pushLatestPaste()
@@ -362,13 +363,16 @@ private struct PairButton: View {
     @ObservedObject var pairing: PairingClient
     let host: String
     let port: Int
+    let peerAppInstanceId: String
     let scheme: ColorScheme
 
     var body: some View {
         Button {
             Task {
                 do {
-                    try await PairingClient.shared.trust(host: host, port: port, token: sasCode)
+                    try await PairingClient.shared.trust(
+                        host: host, port: port, token: sasCode,
+                        peerAppInstanceId: peerAppInstanceId)
                 } catch {
                     // status/lastError already reflect the failure
                 }

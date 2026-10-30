@@ -154,7 +154,11 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
                     try {
                         peerToken = new org.json.JSONObject(result).optString("token", "");
                     } catch (Exception ignored) {}
-                    KnownPeers.record(DevicesActivity.this, host, host, port, peerToken);
+                    // The app instance id is what the relay compares against,
+                    // so a device keyed by address alone would never be
+                    // excluded as the origin of its own paste.
+                    String peerAppId = selected.appInstanceId == null ? "" : selected.appInstanceId;
+                    KnownPeers.record(DevicesActivity.this, host, host, port, peerAppId, peerToken);
                 }
                 main.post(new Runnable() {
                     @Override

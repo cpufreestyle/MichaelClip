@@ -20,7 +20,14 @@ public final class PasteRelay {
                 final String origin = (originId == null || originId.isEmpty())
                         ? item.appInstanceId : originId;
                 for (KnownPeers.Peer p : KnownPeers.all(c)) {
-                    if (p.deviceId.equals(origin)) continue;
+                    // Peers are keyed by host:port, so compare against the app
+                    // instance id recorded at pairing time. A legacy row with
+                    // no recorded id falls back to the device id it was keyed by.
+                    if (p.appInstanceId.isEmpty()
+                            ? p.deviceId.equals(origin)
+                            : p.appInstanceId.equals(origin)) {
+                        continue;
+                    }
                     SyncClient.pushPaste(p.host, p.port, item, origin);
                 }
             }
