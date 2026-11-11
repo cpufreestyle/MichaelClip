@@ -1,0 +1,47 @@
+<Window x:Class="MichaelClip.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MichaelClip" Height="640" Width="980" MinHeight="480" MinWidth="720"
+        Background="{DynamicResource Surface}"
+        TextOptions.TextFormattingMode="Display">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="180" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar, mirrors the macOS navigation rail -->
+        <Border Grid.Column="0" Background="{DynamicResource SurfaceContainer}" Padding="12,16">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,20">
+                    <TextBlock Text="{Binding AppName}" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Tagline}" Style="{StaticResource Muted}"
+                               FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Top" x:Name="NavList">
+                    <RadioButton x:Name="NavClipboard" GroupName="Nav" Content="{Binding ClipboardTab}"
+                                 IsChecked="True" Checked="OnNavChanged" Margin="0,2"
+                                 Style="{StaticResource NavButton}" />
+                    <RadioButton x:Name="NavDevices" GroupName="Nav" Content="{Binding DevicesTab}"
+                                 Checked="OnNavChanged" Margin="0,2"
+                                 Style="{StaticResource NavButton}" />
+                    <RadioButton x:Name="NavSettings" GroupName="Nav" Content="{Binding SettingsTab}"
+                                 Checked="OnNavChanged" Margin="0,2"
+                                 Style="{StaticResource NavButton}" />
+                    <RadioButton x:Name="NavAbout" GroupName="Nav" Content="{Binding AboutTab}"
+                                 Checked="OnNavChanged" Margin="0,2"
+                                 Style="{StaticResource NavButton}" />
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Bottom">
+                    <TextBlock Text="{Binding VersionLine}" Style="{StaticResource Muted}" FontSize="10" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" Padding="20">
+            <Grid x:Name="ContentHost" />
+        </Border>
+    </Grid>
+</Window>

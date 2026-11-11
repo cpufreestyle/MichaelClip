@@ -1,0 +1,51 @@
+using System.Windows;
+
+namespace MichaelClip.Theme;
+
+// MARK: - Theme, mirrors the color tokens on the Apple side
+// The palette is deliberately close to the macOS build so the two look like
+// the same product. Applied by swapping resource dictionaries at runtime.
+
+public enum ThemeMode { System, Light, Dark }
+
+public static class ThemeManager
+{
+    public static ThemeMode Mode { get; set; } = ThemeMode.Dark;
+
+    public static void Apply(Window window)
+    {
+        var resolved = Mode switch
+        {
+            ThemeMode.Light => ThemeMode.Light,
+            ThemeMode.Dark => ThemeMode.Dark,
+            _ => SystemThemeIsDark() ? ThemeMode.Dark : ThemeMode.Light
+        };
+
+        var dict = new ResourceDictionary
+        {
+            Source = new Uri(
+                resolved == ThemeMode.Dark
+                    ? "pack://application:,,,/Theme/Dark.xaml"
+                    : "pack://application:,,,/Theme/Light.xaml",
+                UriKind.Absolute)
+        };
+
+        window.Resources.MergedDictionaries.Clear();
+        window.Resources.MergedDictionaries.Add(dict);
+    }
+
+    private static bool SystemThemeIsDark()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var value = key?.GetValue("AppsUseLightTheme");
+            return value is int i && i == 0;
+        }
+        catch
+        {
+            return true; // default to dark, matching the other platforms
+        }
+    }
+}

@@ -168,6 +168,8 @@ enum L10n {
     static var menuQuit: String { tr("Quit", "退出") }
     static var menuSearch: String { tr("Search", "搜索") }
     static var alwaysOnTop: String { tr("Always on Top", "置顶显示") }
+    static var shareOrAirDrop: String { tr("Share / AirDrop", "分享 / 隔空投送") }
+    static var cliReadyDesc: String { tr("Run mclip in Terminal to copy, paste, or view history", "在终端运行 mclip 即可读写剪贴板或查看历史") }
 
     static var tagline: String { tr("Cross-device clipboard sync", "跨设备剪贴板同步工具") }
 }

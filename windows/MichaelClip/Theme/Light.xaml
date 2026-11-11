@@ -1,0 +1,27 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Mirrors the light tokens in Theme/ColorTokens.swift. Warning text
+         uses a dark amber so it stays legible on a white background, the
+         contrast problem that was fixed on the macOS side. -->
+    <Color x:Key="SurfaceColor">#FFFDFBFF</Color>
+    <Color x:Key="SurfaceContainerColor">#FFF4F2F7</Color>
+    <Color x:Key="SurfaceContainerHighColor">#FFEAE7EF</Color>
+    <Color x:Key="PrimaryColor">#FF2C5FB8</Color>
+    <Color x:Key="OnPrimaryColor">#FFFFFFFF</Color>
+    <Color x:Key="OnSurfaceColor">#FF1B1B1F</Color>
+    <Color x:Key="OnSurfaceVariantColor">#FF5A5862</Color>
+    <Color x:Key="OutlineColor">#FFC6C4CE</Color>
+    <Color x:Key="SuccessColor">#FF2E7D4F</Color>
+    <Color x:Key="WarningColor">#FF8A5A00</Color>
+
+    <SolidColorBrush x:Key="Surface" Color="{StaticResource SurfaceColor}" />
+    <SolidColorBrush x:Key="SurfaceContainer" Color="{StaticResource SurfaceContainerColor}" />
+    <SolidColorBrush x:Key="SurfaceContainerHigh" Color="{StaticResource SurfaceContainerHighColor}" />
+    <SolidColorBrush x:Key="Primary" Color="{StaticResource PrimaryColor}" />
+    <SolidColorBrush x:Key="OnPrimary" Color="{StaticResource OnPrimaryColor}" />
+    <SolidColorBrush x:Key="OnSurface" Color="{StaticResource OnSurfaceColor}" />
+    <SolidColorBrush x:Key="OnSurfaceVariant" Color="{StaticResource OnSurfaceVariantColor}" />
+    <SolidColorBrush x:Key="Outline" Color="{StaticResource OutlineColor}" />
+    <SolidColorBrush x:Key="Success" Color="{StaticResource SuccessColor}" />
+    <SolidColorBrush x:Key="Warning" Color="{StaticResource WarningColor}" />
+</ResourceDictionary>

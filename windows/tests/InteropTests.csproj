@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>mc-test-interop</AssemblyName>
+    <BaseOutputPath>bin/InteropTests/</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj/InteropTests/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="InteropTests.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Brand.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Models/SyncProtocol.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Models/PasteModels.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/Log.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SettingsStore.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/DeviceIdentity.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/NetworkInfo.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SyncTxtRecord.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/PeerTokens.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/PairingCode.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SecureIdentity.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/KnownPeers.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/PasteStore.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SyncClient.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/PasteRelay.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/PairingClient.cs" />
+    <Compile Include="/Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SyncServer.cs" />
+  </ItemGroup>
+</Project>

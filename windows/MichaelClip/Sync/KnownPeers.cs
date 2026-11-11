@@ -1,0 +1,150 @@
+using System.Text.Json;
+using MichaelClip.Models;
+
+namespace MichaelClip.Sync;
+
+// MARK: - Known peers, mirrors com.crosspaste.paste.SyncRuntimeInfoEntity
+// Addresses of devices we have already paired with, so they stay reachable
+// when discovery is not: a router that blocks multicast, a sleeping peer,
+// or a dead mDNS daemon. Discovery remains the primary path; this is only
+// a fallback and a place to retry.
+
+public sealed class KnownPeer
+{
+    public string DeviceId { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+    public string Host { get; set; } = "";
+    public int Port { get; set; }
+
+    /// The peer's own app instance id. The relay excludes the origin by
+    /// comparing it, so this must be the peer's, never ours.
+    public string AppInstanceId { get; set; } = "";
+
+    /// Token the peer issued us when we paired. Empty for legacy entries
+    /// recorded before peer tokens existed; those must re-pair to push again.
+    public string? PeerToken { get; set; }
+}
+
+public static class KnownPeers
+{
+    private const string Key = "mc.knownPeers";
+    private static readonly object Gate = new();
+
+    private static List<KnownPeer> Load()
+    {
+        var raw = SettingsStore.GetString(Key);
+        if (string.IsNullOrEmpty(raw)) return new List<KnownPeer>();
+        try
+        {
+            return JsonSerializer.Deserialize<List<KnownPeer>>(raw) ?? new List<KnownPeer>();
+        }
+        catch
+        {
+            return new List<KnownPeer>();
+        }
+    }
+
+    private static void Save(List<KnownPeer> peers) =>
+        SettingsStore.Set(Key, JsonSerializer.Serialize(peers));
+
+    public static List<KnownPeer> All
+    {
+        get
+        {
+            lock (Gate) return Load();
+        }
+    }
+
+    public static void Record(KnownPeer peer)
+    {
+        lock (Gate)
+        {
+            var list = Load().Where(p => p.DeviceId != peer.DeviceId).ToList();
+            list.Insert(0, peer);
+            Save(list);
+        }
+        Log.Info($"recorded peer {peer.DeviceName} at {peer.Host}:{peer.Port}");
+    }
+
+    /// Stores (or clears) the token a peer issued us at pairing time.
+    public static void SavePeerToken(string host, int port, string token)
+    {
+        lock (Gate)
+        {
+            var list = Load();
+            var idx = list.FindIndex(p => p.Host == host && p.Port == port);
+            if (idx < 0) return;
+            list[idx].PeerToken = string.IsNullOrEmpty(token) ? null : token;
+            Save(list);
+        }
+    }
+
+    /// Points a remembered row at a freshly discovered address. A laptop that
+    /// changes IP keeps its device id, and the stale row otherwise makes every
+    /// push fail with a connection error until the user re-pairs.
+    public static void UpdateAddress(string deviceId, string host, int port)
+    {
+        if (string.IsNullOrEmpty(deviceId)) return;
+        lock (Gate)
+        {
+            var list = Load();
+            var idx = list.FindIndex(p =>
+                p.DeviceId == deviceId || (!string.IsNullOrEmpty(p.AppInstanceId) && p.AppInstanceId == deviceId));
+            if (idx < 0) return;
+            if (list[idx].Host == host && list[idx].Port == port) return;
+            list[idx].Host = host;
+            list[idx].Port = port;
+            Save(list);
+        }
+        Log.Info($"peer {deviceId} moved to {host}:{port}");
+    }
+
+    /// Corrects the app instance id stored for a peer. Pairings recorded
+    /// before the relay fix stored our own id there, which made the origin
+    /// exclusion never match. A push carries the peer's real id, so the
+    /// record repairs itself the first time it is used.
+    public static void AdoptPeerAppInstanceId(string host, int port, string appInstanceId)
+    {
+        if (string.IsNullOrEmpty(appInstanceId)) return;
+        lock (Gate)
+        {
+            var list = Load();
+            var idx = list.FindIndex(p =>
+                p.DeviceId == appInstanceId
+                || (!string.IsNullOrEmpty(p.AppInstanceId) && p.AppInstanceId == appInstanceId)
+                || (p.Host == host && p.Port == port));
+            if (idx < 0) return;
+
+            list[idx].AppInstanceId = appInstanceId;
+            // Re-key a legacy row from its address to the peer's identity, so
+            // later address updates and origin exclusion both match.
+            if (list[idx].DeviceId != appInstanceId)
+            {
+                list[idx].DeviceId = appInstanceId;
+            }
+            // The push also proves where the peer is now.
+            if (list[idx].Host != host || list[idx].Port != port)
+            {
+                list[idx].Host = host;
+                list[idx].Port = port;
+            }
+            Save(list);
+        }
+        Log.Info($"peer at {host}:{port} identified as {appInstanceId}");
+    }
+
+    public static void Forget(string deviceId)
+    {
+        lock (Gate)
+        {
+            PeerTokens.Revoke(deviceId);
+            Save(Load().Where(p => p.DeviceId != deviceId).ToList());
+        }
+    }
+
+    public static string? TokenFor(string host, int port)
+    {
+        var peer = All.FirstOrDefault(p => p.Host == host && p.Port == port);
+        return peer is { PeerToken: { } t } && !string.IsNullOrEmpty(t) ? t : null;
+    }
+}

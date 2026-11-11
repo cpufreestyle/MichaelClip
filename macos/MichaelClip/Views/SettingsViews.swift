@@ -447,22 +447,92 @@ struct ShortcutKeysDetail: View {
 
 struct CliToolDetail: View {
     let scheme: ColorScheme
-    @State private var installed = false
+    @AppStorage("mc.cliInstalled") private var installed = false
+    @State private var statusDetail: String = ""
+
+    private static let scriptURL: URL = {
+        AppPaths.userData.appendingPathComponent("mclip")
+    }()
 
     var body: some View {
-        VStack(spacing: Spacing.large) {
+        VStack(spacing: Spacing.medium) {
             Image(systemName: "terminal")
                 .font(.system(size: 36))
-                .foregroundStyle(Color.onSurfaceVariant(scheme))
+                .foregroundStyle(installed ? SemanticColorGroup.success(scheme).color : Color.onSurfaceVariant(scheme))
             Text(installed ? L10n.installed : L10n.notInstalled)
                 .font(AppFont.emptyScreenTips(scheme))
                 .foregroundStyle(Color.onSurface(scheme))
+            Text(L10n.cliReadyDesc)
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+                .multilineTextAlignment(.center)
+            if !statusDetail.isEmpty {
+                Text(statusDetail)
+                    .font(AppFont.storePath(false))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    .textSelection(.enabled)
+            }
             Button(installed ? L10n.uninstall : L10n.install) {
-                installed.toggle()
+                if installed {
+                    uninstallCli()
+                } else {
+                    installCli()
+                }
             }
             .buttonStyle(.borderedProminent)
         }
+        .padding(Spacing.large2X)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            if FileManager.default.fileExists(atPath: Self.scriptURL.path) {
+                installed = true
+                statusDetail = Self.scriptURL.path
+            }
+        }
+    }
+
+    private func installCli() {
+        AppPaths.ensureAllExist()
+        let script = """
+        #!/bin/sh
+        PORT=13129
+        case "$1" in
+          copy)
+            shift
+            TEXT="$*"
+            printf "%s" "$TEXT" | pbcopy
+            echo "Copied to clipboard"
+            ;;
+          paste)
+            pbpaste
+            ;;
+          code)
+            curl -s "http://127.0.0.1:${PORT}/sync/showPairingCode"
+            echo ""
+            ;;
+          info)
+            curl -s "http://127.0.0.1:${PORT}/sync/syncInfo"
+            echo ""
+            ;;
+          *)
+            echo "Usage: mclip [copy <text> | paste | code | info]"
+            ;;
+        esac
+        """
+        do {
+            try script.write(to: Self.scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Self.scriptURL.path)
+            installed = true
+            statusDetail = Self.scriptURL.path
+        } catch {
+            statusDetail = error.localizedDescription
+        }
+    }
+
+    private func uninstallCli() {
+        try? FileManager.default.removeItem(at: Self.scriptURL)
+        installed = false
+        statusDetail = ""
     }
 }
 

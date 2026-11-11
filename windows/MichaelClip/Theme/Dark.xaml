@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Mirrors the dark tokens in Theme/ColorTokens.swift -->
+    <Color x:Key="SurfaceColor">#FF131316</Color>
+    <Color x:Key="SurfaceContainerColor">#FF1E1E24</Color>
+    <Color x:Key="SurfaceContainerHighColor">#FF2A2A32</Color>
+    <Color x:Key="PrimaryColor">#FF8AB4F8</Color>
+    <Color x:Key="OnPrimaryColor">#FF0B1B33</Color>
+    <Color x:Key="OnSurfaceColor">#FFE4E2E6</Color>
+    <Color x:Key="OnSurfaceVariantColor">#FFA9A7B0</Color>
+    <Color x:Key="OutlineColor">#FF45434B</Color>
+    <Color x:Key="SuccessColor">#FF7FD88F</Color>
+    <Color x:Key="WarningColor">#FFF2C14E</Color>
+
+    <SolidColorBrush x:Key="Surface" Color="{StaticResource SurfaceColor}" />
+    <SolidColorBrush x:Key="SurfaceContainer" Color="{StaticResource SurfaceContainerColor}" />
+    <SolidColorBrush x:Key="SurfaceContainerHigh" Color="{StaticResource SurfaceContainerHighColor}" />
+    <SolidColorBrush x:Key="Primary" Color="{StaticResource PrimaryColor}" />
+    <SolidColorBrush x:Key="OnPrimary" Color="{StaticResource OnPrimaryColor}" />
+    <SolidColorBrush x:Key="OnSurface" Color="{StaticResource OnSurfaceColor}" />
+    <SolidColorBrush x:Key="OnSurfaceVariant" Color="{StaticResource OnSurfaceVariantColor}" />
+    <SolidColorBrush x:Key="Outline" Color="{StaticResource OutlineColor}" />
+    <SolidColorBrush x:Key="Success" Color="{StaticResource SuccessColor}" />
+    <SolidColorBrush x:Key="Warning" Color="{StaticResource WarningColor}" />
+</ResourceDictionary>

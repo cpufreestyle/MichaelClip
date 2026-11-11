@@ -26,6 +26,9 @@ import java.util.List;
  */
 public final class SyncServer {
     private static final String TAG = "SyncServer";
+    /** The port every MichaelClip endpoint starts on; used when a peer's
+     *  own port is not yet known, until discovery reports the real one. */
+    static final int DEFAULT_PORT = 13129;
     private static SyncServer instance;
 
     private ServerSocket socket;
@@ -89,6 +92,17 @@ public final class SyncServer {
     }
 
     private void handle(Socket s) {
+        // Capture the sender's address before parsing: a push carries the
+        // peer's app instance id, and matching it to the stored peer requires
+        // knowing which address it came from.
+        String peerHost = "";
+        try {
+            if (s.getRemoteSocketAddress() instanceof java.net.InetSocketAddress) {
+                peerHost = ((java.net.InetSocketAddress) s.getRemoteSocketAddress())
+                        .getHostString();
+            }
+        } catch (Exception ignored) {}
+        final String originHost = peerHost;
         try {
             s.setSoTimeout(5000);
             // Parse the head from a byte buffer, then read exactly
@@ -118,6 +132,7 @@ public final class SyncServer {
 
             String peerToken = "";
             String originId = "unknown";
+            String clientAppId = "";
             for (int i = 1; i < headLines.length; i++) {
                 int colon = headLines[i].indexOf(':');
                 if (colon <= 0) continue;
@@ -125,6 +140,7 @@ public final class SyncServer {
                 String value = headLines[i].substring(colon + 1).trim();
                 if (name.equals("x-mc-token")) peerToken = value;
                 if (name.equals("x-mc-origin")) originId = value;
+                if (name.equals("appinstanceid")) clientAppId = value;
             }
 
             int contentLength = 0;
@@ -144,7 +160,8 @@ public final class SyncServer {
             }
             String body = new String(bodyBytes, 0, Math.max(read, 0), StandardCharsets.UTF_8);
 
-            HttpResponse resp = route(method, path, body, peerToken, originId);
+            HttpResponse resp = route(method, path, body, peerToken, originId, originHost,
+                    clientAppId);
             byte[] out = resp.body.getBytes(StandardCharsets.UTF_8);
             OutputStream os = s.getOutputStream();
             String headers = resp.statusLine + CRLF
@@ -195,7 +212,8 @@ public final class SyncServer {
      * device's screen, then records the peer as trusted so /sync/paste will
      * accept its uploads.
      */
-    private HttpResponse handleTrust(String body) {
+    private HttpResponse handleTrust(String body, String clientAppInstanceId,
+                                     String originHost) {
         try {
             JSONObject o = new JSONObject(body);
             JSONObject pr = o.getJSONObject("pairingRequest");
@@ -210,12 +228,27 @@ public final class SyncServer {
                 return HttpResponse.forbidden(reason);
             }
 
+            // The body is the documented place; the header is a fallback for
+            // peers that only send that. A peer keyed by anything else gets a
+            // token it cannot use on the next /sync/paste.
             String peerId = o.optString("appInstanceId", "");
+            if (peerId.isEmpty()) {
+                peerId = clientAppInstanceId == null ? "" : clientAppInstanceId;
+            }
             if (peerId.isEmpty()) {
                 peerId = pr.optString("signPublicKey", "");
             }
             PairingCode.get().grant(peerId);
             Log.i(TAG, "trust granted to " + peerId);
+            // Record the peer so this device can push back. When the Mac
+            // pairs by submitting our code, no row is created here, so the
+            // relay has nothing to forward to and a copy made on the phone
+            // never reaches it. The port is this app's default; discovery
+            // corrects it when the peer advertises a different one.
+            if (originHost != null && !originHost.isEmpty()) {
+                KnownPeers.record(AppContext.get(), peerId, originHost,
+                        DEFAULT_PORT, peerId, "");
+            }
             JSONObject resp = new JSONObject();
             try {
                 resp.put("token", PeerTokens.issue(AppContext.get(), peerId));
@@ -228,10 +261,11 @@ public final class SyncServer {
     }
 
     private HttpResponse route(String method, String path, String body,
-                               String peerToken, String originId) {
+                               String peerToken, String originId, String originHost,
+                               String clientAppInstanceId) {
         // Sync routes carry clipboard content: require a pairing token.
         // Discovery and pairing itself stay open.
-        if ("/sync/paste".equals(path) || "/pull/paste".equals(path)) {
+        if ("/sync/paste".equals(path) || "/pull/paste".equals(path) || "/pull/file".equals(path)) {
             if (!PeerTokens.isValid(AppContext.get(), originId, peerToken)) {
                 Log.w(TAG, "rejecting unauthenticated " + path + " from " + originId);
                 return HttpResponse.forbidden("not paired");
@@ -254,7 +288,7 @@ public final class SyncServer {
             return HttpResponse.ok("\"\"");
         }
         if ("POST".equals(method) && "/sync/trust".equals(path)) {
-            return handleTrust(body);
+            return handleTrust(body, clientAppInstanceId, originHost);
         }
         if ("POST".equals(method) && "/sync/paste".equals(path)) {
             try {
@@ -267,6 +301,13 @@ public final class SyncServer {
                 PasteData d = new PasteData(
                         o.optLong("id", System.currentTimeMillis()), item, item.type());
                 d.appInstanceId = o.optString("appInstanceId", "");
+                // Learn the sender's identity from the payload: rows recorded
+                // by the broadcast fallback carry no app instance id, and the
+                // relay needs the right one to exclude the origin.
+                if (!originHost.isEmpty()) {
+                    KnownPeers.adoptPeerAppInstanceId(
+                            AppContext.get(), originHost, port, d.appInstanceId);
+                }
                 d.favorite = o.optBoolean("favorite", false);
                 d.source = o.optString("source", "");
                 d.createTime = o.optLong("createTime", System.currentTimeMillis());
@@ -305,6 +346,33 @@ public final class SyncServer {
                 }
             }
             return HttpResponse.ok(arr.toString());
+        }
+        if ("POST".equals(method) && "/pull/file".equals(path)) {
+            try {
+                JSONObject o = new JSONObject(body);
+                String rel = o.optString("relativePath", "");
+                if (rel.isEmpty()) return HttpResponse.badRequest("missing relativePath");
+                java.io.File root = AppPaths.userData();
+                java.io.File target = new java.io.File(root, rel).getCanonicalFile();
+                if (!target.getPath().startsWith(root.getCanonicalPath()) || !target.exists()) {
+                    return HttpResponse.notFound();
+                }
+                byte[] bytes = new byte[(int) target.length()];
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(target)) {
+                    int off = 0;
+                    while (off < bytes.length) {
+                        int n = fis.read(bytes, off, bytes.length - off);
+                        if (n < 0) break;
+                        off += n;
+                    }
+                }
+                JSONObject resp = new JSONObject();
+                resp.put("fileName", target.getName());
+                resp.put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
+                return HttpResponse.ok(resp.toString());
+            } catch (Exception e) {
+                return HttpResponse.badRequest(e.getMessage());
+            }
         }
         return HttpResponse.notFound();
     }

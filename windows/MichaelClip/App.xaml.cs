@@ -1,0 +1,106 @@
+using System.Windows;
+using System.Windows.Threading;
+using MichaelClip.Sync;
+
+namespace MichaelClip;
+
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error($"unhandled: {args.Exception.Message}");
+            args.Handled = true;
+        };
+
+        SyncServer.Shared.OnRemoteItemAccepted = item =>
+        {
+            if (SettingsStore.GetBool("enableRelay", true))
+            {
+                Services.ClipboardService.Shared.WriteToClipboard(item);
+            }
+        };
+        SyncServer.Shared.Start();
+        MdnsBrowser.Shared.Start();
+        BroadcastDiscovery.Shared.Start();
+        Services.ClipboardService.Shared.Start();
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--send")
+        {
+            var filePath = e.Args[1];
+            _ = System.Threading.Tasks.Task.Run(() => SendFileFromCommandLine(filePath));
+        }
+
+        // Global shortcuts. Started after the server so a failed hook does not
+        // stop sync from working: the listener reports the failure and the app
+        // keeps running without shortcuts.
+        try
+        {
+            Services.GlobalKeyboardListener.Shared.ActionTriggered += Services.ShortcutActions.Shared.Run;
+            Services.GlobalKeyboardListener.Shared.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"global keyboard listener unavailable: {ex.Message}");
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        SyncServer.Shared.Stop();
+        MdnsBrowser.Shared.Stop();
+        BroadcastDiscovery.Shared.Stop();
+        Services.ClipboardService.Shared.Stop();
+        Services.GlobalKeyboardListener.Shared.Stop();
+        base.OnExit(e);
+    }
+
+    public static void SendFileFromCommandLine(string filePath)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(filePath)) return;
+            var info = new System.IO.FileInfo(filePath);
+            var filesDir = System.IO.Path.Combine(SettingsStore.ResolveDirectory(), "files");
+            System.IO.Directory.CreateDirectory(filesDir);
+            var destName = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{info.Name}";
+            var destPath = System.IO.Path.Combine(filesDir, destName);
+            System.IO.File.Copy(filePath, destPath, true);
+
+            var rel = $"files/{destName}";
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var hash = Models.PasteItem.HashOf(rel);
+            var item = new Models.PasteItem
+            {
+                Hash = hash,
+                Size = info.Length,
+                Text = $"[文件] {info.Name} ({info.Length} B)",
+                RelativePathList = new System.Collections.Generic.List<string> { rel },
+                BasePath = "files"
+            };
+            var data = new Models.PasteData
+            {
+                Id = now,
+                AppInstanceId = DeviceIdentity.AppInstanceId,
+                Favorite = false,
+                Item = item,
+                Type = Models.PasteType.File,
+                Source = DeviceIdentity.DeviceName,
+                Size = info.Length,
+                Hash = hash,
+                CreateTime = now,
+                SearchContent = info.Name,
+                Remote = false
+            };
+            PasteStore.Shared.Add(data);
+            PasteRelay.Shared.Forward(data, DeviceIdentity.AppInstanceId);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"SendFileFromCommandLine failed: {ex.Message}");
+        }
+    }
+}

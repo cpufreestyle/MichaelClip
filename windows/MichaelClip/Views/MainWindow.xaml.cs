@@ -1,0 +1,393 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Data;
+using MichaelClip.Models;
+using MichaelClip.Sync;
+using MichaelClip.Theme;
+
+namespace MichaelClip.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly CollectionViewSource view = new();
+    private PasteType? selectedType;
+
+    public PasteType? SelectedType
+    {
+        get => selectedType;
+        set
+        {
+            selectedType = value;
+            ApplyFilter(SearchBox?.Text ?? "");
+        }
+    }
+
+    public TextBox? SearchBox { get; private set; }
+
+    /// The paste the user has selected in the list, used by the paste
+    /// shortcuts. Null when nothing is selected.
+    public PasteData? SelectedItem { get; private set; }
+    public ListBox? ClipboardList { get; set; }
+    public TextBlock? ClipboardEmpty { get; set; }
+    public TextBlock? PairingCodeText { get; set; }
+    public TextBox? PairingInput { get; set; }
+    public Button? PairButton { get; set; }
+    public StackPanel? DevicesPanel { get; set; }
+    public StackPanel? PairedPanel { get; set; }
+    public StackPanel? ShortcutRowsPanel { get; set; }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        DataContext = this;
+        PasteStore.Shared.Changed += OnStoreChanged;
+
+        AppName = Brand.AppName;
+        Tagline = Brand.Tagline;
+        VersionLine = $"{Brand.Version} ({Brand.Revision})";
+
+        ThemeManager.Apply(this);
+        Services.ShortcutActions.Shared.MainWindow = this;
+        Loaded += (_, _) =>
+        {
+            Navigate(NavClipboard);
+            ReloadAll();
+            StartRefreshTimer();
+        };
+    }
+
+    public string AppName { get; }
+    public string Tagline { get; }
+    public string VersionLine { get; }
+
+    private Grid ContentGrid => (Grid)FindName("ContentHost");
+
+    private void OnNavChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { IsChecked: true } nav)
+        {
+            Navigate(nav);
+        }
+    }
+
+    private void Navigate(RadioButton nav)
+    {
+        ContentGrid.Children.Clear();
+        ContentGrid.Children.Add(nav switch
+        {
+            _ when nav == NavDevices => Views.DevicesScreen(this),
+            _ when nav == NavSettings => Views.SettingsScreen(this),
+            _ when nav == NavAbout => Views.AboutScreen(),
+            _ => Views.ClipboardScreen(this)
+        });
+
+        if (nav == NavClipboard)
+        {
+            ReloadClipboard();
+        }
+        else if (nav == NavDevices)
+        {
+            ReloadDevices();
+        }
+    }
+
+    public void ReloadAll()
+    {
+        ReloadClipboard();
+        ReloadDevices();
+    }
+
+    public void ReloadClipboard()
+    {
+        if (ClipboardList == null) return;
+
+        // The store is a plain list, so refresh the view whenever it changes
+        // rather than relying on collection-change notifications.
+        view.Source = PasteStore.Shared.Items;
+        view.View.Filter = _ => true;
+        ClipboardList.ItemsSource = view.View;
+        view.View.Refresh();
+
+        if (ClipboardEmpty != null)
+        {
+            ClipboardEmpty.Visibility = PasteStore.Shared.Items.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
+    private void OnStoreChanged()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            ReloadClipboard();
+            ApplyFilter(SearchBox?.Text ?? "");
+        });
+    }
+
+    public void ApplyFilter(string query)
+    {
+        if (ClipboardList == null) return;
+
+        var q = query?.Trim() ?? "";
+        var type = selectedType;
+
+        view.View.Filter = obj =>
+        {
+            if (obj is not PasteData data) return false;
+            if (type is { } t && data.Type != t) return false;
+            if (q.Length == 0) return true;
+            return (data.Item.Text?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (data.Item.Url?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (data.Item.Html?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+        };
+
+        if (ClipboardEmpty != null)
+        {
+            ClipboardEmpty.Visibility = ClipboardList.Items.IsEmpty
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
+    public void FlashCopy() { /* reserved for a copy confirmation toast */ }
+
+    /// Puts the caret in the search box, used by the show-search shortcut.
+    public void FocusSearch()
+    {
+        SearchBox?.Focus();
+        SearchBox?.SelectAll();
+    }
+
+    public void ReloadDevices()
+    {
+        if (DevicesPanel == null || PairedPanel == null) return;
+        DevicesPanel.Children.Clear();
+        PairedPanel.Children.Clear();
+
+        var header = new TextBlock
+        {
+            Text = L10n.Browsing + " _crosspasteService._tcp …",
+            Style = (Style)Resources["Muted"],
+            FontSize = 11,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        DevicesPanel.Children.Add(header);
+
+        var discovered = MdnsBrowser.Shared.Devices
+            .Concat(BroadcastDiscovery.Shared.Peers.Select(p => (MdnsBrowser.DiscoveredDevice?)null))
+            .Where(d => d != null)
+            .ToList();
+
+        var seen = new HashSet<string>();
+        foreach (var device in MdnsBrowser.Shared.Devices)
+        {
+            if (!seen.Add(device.Id)) continue;
+            var host = device.ResolvedHost ?? "";
+            DevicesPanel.Children.Add(DeviceRow(device.Endpoint.EndpointInfo.DeviceName, host,
+                device.ResolvedPort, device.Endpoint.AppInfo.AppInstanceId,
+                device.Endpoint.EndpointInfo.DeviceId));
+        }
+
+        foreach (var peer in BroadcastDiscovery.Shared.Peers)
+        {
+            if (seen.Contains(peer.Name)) continue;
+            seen.Add(peer.Name);
+            DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "", ""));
+        }
+
+        if (DevicesPanel.Children.Count == 1)
+        {
+            DevicesPanel.Children.Add(new TextBlock
+            {
+                Text = L10n.NoDevices,
+                Style = (Style)Resources["Muted"],
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+        }
+
+        var remembered = KnownPeers.All;
+        if (remembered.Count > 0)
+        {
+            PairedPanel.Children.Add(new TextBlock
+            {
+                Text = L10n.PairedDevices,
+                Style = (Style)Resources["Muted"],
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            foreach (var peer in remembered)
+            {
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var label = new TextBlock
+                {
+                    Text = $"{peer.DeviceName}  ·  {peer.Host}:{peer.Port}",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+
+                var send = new Button
+                {
+                    Content = L10n.SendClipboard,
+                    Style = (Style)Resources["AccentButton"],
+                    Margin = new Thickness(8, 0, 0, 0)
+                };
+                var h = peer.Host;
+                var p = peer.Port;
+                send.Click += async (_, _) => await PushToAsync(h, p);
+
+                var forget = new Button { Content = L10n.Forget, Margin = new Thickness(6, 0, 0, 0) };
+                var id = peer.DeviceId;
+                forget.Click += (_, _) =>
+                {
+                    KnownPeers.Forget(id);
+                    ReloadDevices();
+                };
+
+                Grid.SetColumn(label, 0);
+                Grid.SetColumn(send, 1);
+                Grid.SetColumn(forget, 2);
+                row.Children.Add(label);
+                row.Children.Add(send);
+                row.Children.Add(forget);
+                PairedPanel.Children.Add(row);
+            }
+        }
+    }
+
+    private Border DeviceRow(string name, string host, int port, string appId, string deviceId)
+    {
+        var card = new Border
+        {
+            Background = (Brush)Resources["SurfaceContainer"],
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
+
+        var sub = new TextBlock
+        {
+            Text = $"{host}:{port}",
+            Style = (Style)Resources["Muted"],
+            FontSize = 11,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        stack.Children.Add(sub);
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+
+        var select = new Button { Content = L10n.Pair };
+        select.Click += (_, _) =>
+        {
+            if (PairingInput != null)
+            {
+                PairingInput.Text = "";
+                PairingInput.Focus();
+            }
+            SelectedHost = host;
+            SelectedPort = port;
+            SelectedAppId = appId;
+            SelectedDeviceId = deviceId;
+        };
+        actions.Children.Add(select);
+
+        var send = new Button
+        {
+            Content = L10n.SendClipboard,
+            Margin = new Thickness(6, 0, 0, 0)
+        };
+        var h = host;
+        var pt = port;
+        send.Click += async (_, _) => await PushToAsync(h, pt);
+        actions.Children.Add(send);
+
+        stack.Children.Add(actions);
+        card.Child = stack;
+        return card;
+    }
+
+    private string SelectedHost = "";
+    private int SelectedPort;
+    private string SelectedAppId = "";
+    private string SelectedDeviceId = "";
+
+    public async void SubmitPairing()
+    {
+        if (PairingInput == null) return;
+        var code = PairingInput.Text.Trim();
+        if (code.Length != PairingCode.CodeLength)
+        {
+            MessageBox.Show(this, L10n.PairingCodeHint, Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (string.IsNullOrEmpty(SelectedHost))
+        {
+            MessageBox.Show(this, L10n.SelectDeviceFirst, Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        PairButton?.SetValue(IsEnabledProperty, false);
+        try
+        {
+            var token = await PairingClient.Shared.TrustAsync(
+                SelectedHost, SelectedPort, code, SelectedAppId, SelectedDeviceId);
+
+            MessageBox.Show(this,
+                token != null ? L10n.Paired : (PairingClient.Shared.LastError ?? L10n.SendFailed),
+                Brand.AppName, MessageBoxButton.OK,
+                token != null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            PairButton?.SetValue(IsEnabledProperty, true);
+            ReloadDevices();
+        }
+    }
+
+    private async System.Threading.Tasks.Task PushToAsync(string host, int port)
+    {
+        var latest = PasteStore.Shared.Items.FirstOrDefault();
+        if (latest == null)
+        {
+            MessageBox.Show(this, L10n.NothingToSend, Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var ok = await SyncClient.PushPasteAsync(latest, host, port);
+        MessageBox.Show(this, ok ? L10n.Sent : L10n.SendFailed, Brand.AppName,
+            MessageBoxButton.OK,
+            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+    }
+
+    private void StartRefreshTimer()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (PairingCodeText != null && PairingCodeText.Text != PairingCode.Shared.Current)
+            {
+                PairingCodeText.Text = PairingCode.Shared.Current;
+            }
+            ReloadDevices();
+        };
+        timer.Start();
+    }
+
+    public void ApplyTheme() => ThemeManager.Apply(this);
+}

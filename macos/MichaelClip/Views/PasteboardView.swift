@@ -173,12 +173,38 @@ private struct PasteCard: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Color.important(scheme))
             }
+            if isHovered {
+                Button {
+                    shareViaAirDropOrPicker()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        .frame(width: 24, height: 24)
+                        .background(Color.surfaceVariant(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: CornerRadius.tiny, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.shareOrAirDrop)
+            }
         }
         .padding(.horizontal, Spacing.large2X)
         .padding(.vertical, Spacing.small)
         .background(isHovered ? Color.surfaceContainerLow(scheme) : Color.clear)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
+        .contextMenu {
+            Button {
+                PasteboardService.shared.writeToClipboard(item.pasteAppearItem)
+            } label: {
+                Label(L10n.pasteAction, systemImage: "doc.on.clipboard")
+            }
+            Button {
+                shareViaAirDropOrPicker()
+            } label: {
+                Label(L10n.shareOrAirDrop, systemImage: "square.and.arrow.up")
+            }
+        }
         .onTapGesture {
             PasteboardService.shared.writeToClipboard(item.pasteAppearItem)
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -189,6 +215,24 @@ private struct PasteCard: View {
                     justCopied = false
                 }
             }
+        }
+    }
+
+    private func shareViaAirDropOrPicker() {
+        var shareItems: [Any] = []
+        if item.type == .image, let url = item.pasteAppearItem.firstFileURL {
+            shareItems.append(url)
+        } else if let u = item.pasteAppearItem.url, let url = URL(string: u) {
+            shareItems.append(url)
+        } else if let text = item.pasteAppearItem.text ?? item.pasteSearchContent {
+            shareItems.append(text)
+        }
+        guard !shareItems.isEmpty else { return }
+        if let airDrop = NSSharingService(named: .sendViaAirDrop), airDrop.canPerform(withItems: shareItems) {
+            airDrop.perform(withItems: shareItems)
+        } else if let win = NSApp.keyWindow, let view = win.contentView {
+            let picker = NSSharingServicePicker(items: shareItems)
+            picker.show(relativeTo: .zero, of: view, preferredEdge: .minY)
         }
     }
 
