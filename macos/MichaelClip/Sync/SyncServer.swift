@@ -63,10 +63,24 @@ final class SyncServer: ObservableObject {
         receiveRequest(on: connection)
     }
 
+    /// Remote address of the connection being served. NWConnection keeps it
+    /// internally, so the request path re-reads it here: a push carries the
+    /// peer's app instance id, and matching it to the stored peer requires
+    /// knowing which address it came from.
+    private func peerAddress(of connection: NWConnection) -> (String, Int)? {
+        guard case .hostPort(let host, let port) = connection.endpoint else { return nil }
+        return (String(describing: host).replacingOccurrences(of: "::ffff:", with: ""),
+                Int(port.rawValue))
+    }
+
     private func receiveRequest(on connection: NWConnection) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             if let data, !data.isEmpty {
-                Task { @MainActor in self?.respond(to: data, on: connection) }
+                Task { @MainActor in
+                    let peer = self?.peerAddress(of: connection)
+                    self?.respond(to: data, on: connection,
+                                  peerHost: peer?.0 ?? "", peerPort: peer?.1 ?? 0)
+                }
             } else if isComplete || error != nil {
                 connection.cancel()
             } else {
@@ -75,7 +89,8 @@ final class SyncServer: ObservableObject {
         }
     }
 
-    private func respond(to requestData: Data, on connection: NWConnection) {
+    private func respond(to requestData: Data, on connection: NWConnection,
+                         peerHost: String = "", peerPort: Int = 0) {
         guard let request = String(data: requestData, encoding: .utf8) else {
             connection.cancel()
             return
@@ -92,6 +107,9 @@ final class SyncServer: ObservableObject {
         }
         let peerToken = headers["x-mc-token"] ?? ""
         let originId = headers["x-mc-origin"] ?? "unknown"
+        // The pairing client identifies itself in the body; this is the
+        // fallback for peers that only set the header.
+        let clientAppInstanceId = headers["appinstanceid"] ?? ""
 
         let lines = request.components(separatedBy: "\r\n")
         guard let requestLine = lines.first else {
@@ -117,11 +135,16 @@ final class SyncServer: ObservableObject {
         }
 
         let (status, payload) = route(method: method, path: path, body: body,
-                                      peerToken: peerToken, originId: originId)
+                                      peerToken: peerToken, originId: originId,
+                                      peerHost: peerHost, peerPort: peerPort,
+                                      clientAppInstanceId: clientAppInstanceId)
+
+        let isHTML = method == "GET" && (path == "/" || path == "/web" || path.hasPrefix("/?"))
+        let contentType = isHTML ? "text/html; charset=utf-8" : "application/json"
 
         let responseHeaders = [
             "HTTP/1.1 " + status,
-            "Content-Type: application/json",
+            "Content-Type: " + contentType,
             "Content-Length: " + String(payload.count),
             "Connection: close",
             "",
@@ -137,12 +160,14 @@ final class SyncServer: ObservableObject {
     }
 
     private func route(method: String, path: String, body: String,
-                       peerToken: String = "", originId: String = "unknown") -> (String, Data) {
+                       peerToken: String = "", originId: String = "unknown",
+                       peerHost: String = "", peerPort: Int = 0,
+                       clientAppInstanceId: String = "") -> (String, Data) {
         let info = SyncInfo.local(port: port)
 
         // The sync routes carry clipboard content, so they require a token
         // from a completed pairing. Discovery and pairing itself stay open.
-        if path == "/sync/paste" || path == "/pull/paste" {
+        if path == "/sync/paste" || path == "/pull/paste" || path == "/pull/file" {
             guard PeerTokens.isValid(token: peerToken, for: originId) else {
                 NSLog("MichaelClip: rejecting unauthenticated \(path) from \(originId)")
                 return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
@@ -150,6 +175,9 @@ final class SyncServer: ObservableObject {
         }
 
         switch (method, path) {
+        case ("GET", "/"), ("GET", "/web"):
+            return ("200 OK", Data(Self.webPortalHTML.utf8))
+
         case ("GET", "/sync/syncInfo"):
             return ok(try? JSONEncoder().encode(info))
 
@@ -170,12 +198,13 @@ final class SyncServer: ObservableObject {
             return ("200 OK", Data())
 
         case ("POST", "/sync/trust"):
-            return handleTrust(body: body)
+            return handleTrust(body: body, clientAppInstanceId: clientAppInstanceId)
 
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                PasteInbox.shared.accept(json, originId: originId)
+                PasteInbox.shared.accept(json, originId: originId,
+                                      originHost: peerHost, originPort: peerPort)
             }
             return ok(Data("\"ok\"".utf8))
 
@@ -183,7 +212,7 @@ final class SyncServer: ObservableObject {
             return ok(PasteInbox.shared.pullListJSON())
 
         case ("POST", "/pull/file"):
-            return ok(Data())
+            return handlePullFile(body: body)
 
         default:
             return ("404 Not Found", Data("{\"error\":\"not found\"}".utf8))
@@ -191,7 +220,7 @@ final class SyncServer: ObservableObject {
     }
     /// POST /sync/trust. Validates the pairing code the peer read off this
     /// device's screen, then records the peer as trusted.
-    private func handleTrust(body: String) -> (String, Data) {
+    private func handleTrust(body: String, clientAppInstanceId: String = "") -> (String, Data) {
         guard
             let data = body.data(using: .utf8),
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -208,7 +237,13 @@ final class SyncServer: ObservableObject {
             return ("403 Forbidden", Data("{\"error\":\"\(msg)\"}".utf8))
         }
 
+        // The body is the documented place, but a peer that only sends the
+        // header must still be keyed correctly, or the token it receives is
+        // refused on the very next /sync/paste.
         var peerId = json["appInstanceId"] as? String ?? ""
+        if peerId.isEmpty {
+            peerId = clientAppInstanceId
+        }
         if peerId.isEmpty {
             peerId = pairing["signPublicKey"] as? String ?? ""
         }
@@ -223,6 +258,246 @@ final class SyncServer: ObservableObject {
     private func ok(_ payload: Data?) -> (String, Data) {
         ("200 OK", payload ?? Data("null".utf8))
     }
+
+    private func handlePullFile(body: String) -> (String, Data) {
+        guard
+            let data = body.data(using: .utf8),
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let relativePath = json["relativePath"] as? String,
+            !relativePath.isEmpty
+        else {
+            return ("400 Bad Request", Data("{\"error\":\"missing relativePath\"}".utf8))
+        }
+        let basePath = (json["basePath"] as? String) ?? ""
+        let rootURL = AppPaths.userData.standardizedFileURL
+        let targetURL: URL
+        if !basePath.isEmpty && !relativePath.hasPrefix(basePath + "/") {
+            targetURL = rootURL.appendingPathComponent(basePath).appendingPathComponent(relativePath).standardizedFileURL
+        } else {
+            targetURL = rootURL.appendingPathComponent(relativePath).standardizedFileURL
+        }
+        guard targetURL.path.hasPrefix(rootURL.path),
+              let fileBytes = try? Data(contentsOf: targetURL)
+        else {
+            return ("404 Not Found", Data("{\"error\":\"file not found\"}".utf8))
+        }
+        let resp: [String: String] = [
+            "fileName": targetURL.lastPathComponent,
+            "base64": fileBytes.base64EncodedString()
+        ]
+        return ok(try? JSONEncoder().encode(resp))
+    }
+
+    private static let webPortalHTML: String = """
+    <!DOCTYPE html>
+    <html lang="zh-CN">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="MichaelClip">
+    <title>MichaelClip Web</title>
+    <style>
+      :root {
+        --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+        --border: #e2e8f0; --primary: #3b82f6; --success: #10b981;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
+          --border: #334155; --primary: #3b82f6; --success: #10b981;
+        }
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      body {
+        margin: 0; padding: 16px; font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        background: var(--bg); color: var(--text); max-width: 720px; margin-inline: auto;
+      }
+      header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+      h1 { font-size: 20px; margin: 0; }
+      .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+      .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+      input, textarea {
+        width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+        background: var(--bg); color: var(--text); font-size: 15px; outline: none;
+      }
+      textarea { min-height: 76px; resize: vertical; margin-bottom: 10px; }
+      .row { display: flex; gap: 8px; align-items: center; }
+      button {
+        padding: 10px 16px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600;
+        background: var(--primary); color: #fff; cursor: pointer;
+      }
+      button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+      .item {
+        padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer;
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+      }
+      .item:last-child { border-bottom: none; }
+      .item-text { font-size: 14px; line-height: 1.45; word-break: break-all; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+      .item-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+      .copied-tag { font-size: 12px; color: var(--success); font-weight: 600; flex-shrink: 0; }
+      #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--success); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; display: none; }
+    </style>
+    </head>
+    <body>
+      <header>
+        <h1>MichaelClip Web</h1>
+        <span class="badge" id="statusBadge">未配对</span>
+      </header>
+
+      <div class="card" id="pairCard">
+        <div style="font-size:14px;margin-bottom:8px;color:var(--muted)">首次使用请输入 Mac 上的 6 位配对码：</div>
+        <div class="row">
+          <input id="codeInput" type="tel" maxlength="6" placeholder="6 位数字配对码" />
+          <button onclick="pairNow()">配对</button>
+        </div>
+        <div id="pairMsg" style="font-size:12px;color:#ef4444;margin-top:6px;"></div>
+      </div>
+
+      <div id="mainArea" style="display:none">
+        <div class="card">
+          <textarea id="sendBox" placeholder="在此输入或粘贴文字，一键发送到 Mac 剪贴板..."></textarea>
+          <div class="row">
+            <button onclick="sendToMac()">发送到电脑剪贴板</button>
+            <button class="secondary" onclick="loadHistory()">↻ 刷新列表</button>
+          </div>
+        </div>
+        <div class="card" style="padding:4px 14px" id="listBox">
+          <div style="padding:16px 0;color:var(--muted);font-size:14px">正在加载剪贴板历史...</div>
+        </div>
+      </div>
+      <div id="toast">已复制 ✓</div>
+
+      <script>
+        let webId = localStorage.getItem('mc_web_id');
+        if (!webId) {
+          webId = 'WEB-' + Math.random().toString(36).substring(2, 10).toUpperCase();
+          localStorage.setItem('mc_web_id', webId);
+        }
+        let token = localStorage.getItem('mc_web_token') || '';
+
+        function showToast(msg) {
+          const t = document.getElementById('toast');
+          t.textContent = msg;
+          t.style.display = 'block';
+          setTimeout(() => { t.style.display = 'none'; }, 1500);
+        }
+
+        function updateUI(paired) {
+          document.getElementById('pairCard').style.display = paired ? 'none' : 'block';
+          document.getElementById('mainArea').style.display = paired ? 'block' : 'none';
+          const b = document.getElementById('statusBadge');
+          b.textContent = paired ? '已连接 Mac' : '未配对';
+          b.style.color = paired ? 'var(--success)' : 'var(--muted)';
+        }
+
+        async function pairNow() {
+          const code = document.getElementById('codeInput').value.trim();
+          const msg = document.getElementById('pairMsg');
+          msg.textContent = '';
+          try {
+            const r = await fetch('/sync/trust', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-MC-Origin': webId},
+              body: JSON.stringify({
+                appInstanceId: webId,
+                pairingRequest: { token: code, signPublicKey: webId, cryptPublicKey: '', timestamp: Date.now() },
+                signature: ''
+              })
+            });
+            const d = await r.json();
+            if (r.ok && d.token) {
+              token = d.token;
+              localStorage.setItem('mc_web_token', token);
+              updateUI(true);
+              loadHistory();
+            } else {
+              msg.textContent = d.error || '配对失败';
+            }
+          } catch (e) {
+            msg.textContent = '网络请求失败';
+          }
+        }
+
+        async function sendToMac() {
+          const text = document.getElementById('sendBox').value;
+          if (!text) return;
+          const r = await fetch('/sync/paste', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-MC-Token': token, 'X-MC-Origin': webId},
+            body: JSON.stringify({
+              id: Date.now(), appInstanceId: webId, pasteType: 0,
+              source: 'iPad/Web', size: text.length, hash: 'w_' + Date.now(),
+              createTime: Date.now(), text: text
+            })
+          });
+          if (r.status === 403) { updateUI(false); return; }
+          if (r.ok) {
+            document.getElementById('sendBox').value = '';
+            showToast('已发送到 Mac 剪贴板 ✓');
+            loadHistory();
+          }
+        }
+
+        function copyText(text) {
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(() => showToast('已复制 ✓'));
+            return;
+          }
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          try { document.execCommand('copy'); showToast('已复制 ✓'); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+
+        async function loadHistory() {
+          if (!token) { updateUI(false); return; }
+          try {
+            const r = await fetch('/pull/paste', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', 'X-MC-Token': token, 'X-MC-Origin': webId},
+              body: '{}'
+            });
+            if (r.status === 403) { updateUI(false); return; }
+            const list = await r.json();
+            updateUI(true);
+            const box = document.getElementById('listBox');
+            const valid = (list || []).filter(x => x.text && x.text.trim().length > 0);
+            if (!valid.length) {
+              box.innerHTML = '<div style="padding:16px 0;color:var(--muted);font-size:14px">暂无文本记录</div>';
+              return;
+            }
+            box.innerHTML = '';
+            valid.forEach(item => {
+              const div = document.createElement('div');
+              div.className = 'item';
+              const left = document.createElement('div');
+              const txt = document.createElement('div');
+              txt.className = 'item-text';
+              txt.textContent = item.text;
+              const meta = document.createElement('div');
+              meta.className = 'item-meta';
+              meta.textContent = (item.source || 'Mac') + ' · 点击复制';
+              left.appendChild(txt);
+              left.appendChild(meta);
+              div.appendChild(left);
+              div.onclick = () => copyText(item.text);
+              box.appendChild(div);
+            });
+          } catch (e) {}
+        }
+
+        if (token) { updateUI(true); loadHistory(); }
+        setInterval(() => { if (token) loadHistory(); }, 4000);
+      </script>
+    </body>
+    </html>
+    """
 }
 
 // MARK: - Pairing, mirrors PairingProtocolV3Service (rotating 6-digit code)
@@ -272,8 +547,16 @@ final class PasteInbox: ObservableObject {
 
     @Published var received: [PasteData] = []
 
-    func accept(_ json: [String: Any], originId: String = "") {
+    func accept(_ json: [String: Any], originId: String = "",
+               originHost: String = "", originPort: Int = 0) {
         guard let hash = json["hash"] as? String else { return }
+        // Learn the sender's identity from the payload: older pairings stored
+        // our own id for this peer, and the relay needs the right one to
+        // exclude the origin.
+        if let peerAppId = json["appInstanceId"] as? String, !peerAppId.isEmpty {
+            KnownPeers.adoptPeerAppInstanceId(host: originHost, port: originPort,
+                                              appInstanceId: peerAppId)
+        }
         let type = PasteType(rawValue: (json["pasteType"] as? Int) ?? -1) ?? .invalid
 
         let text = json["text"] as? String ?? (json["pasteData"] as? [String: Any])?["text"] as? String
@@ -315,10 +598,23 @@ final class PasteInbox: ObservableObject {
         // excluded so the item never loops, and `remote` tagging keeps a
         // rebroadcast from being captured again locally.
         PasteRelay.shared.forward(data, originId: originId)
+        #if os(iOS)
+        // A paste from the Mac or Android has no LAN route to the watch, so
+        // the phone hands it over through WatchConnectivity.
+        WatchRelay.shared.send(data)
+        #endif
     }
 
     func pullListJSON() -> Data? {
-        let payload = received.map { item -> [String: Any] in
+        var combined: [PasteData] = []
+        var seen = Set<String>()
+        for item in received + PasteStore.shared.items {
+            if seen.insert(item.hash).inserted {
+                combined.append(item)
+            }
+            if combined.count >= 50 { break }
+        }
+        let payload = combined.map { item -> [String: Any] in
             [
                 "id": item.id,
                 "appInstanceId": item.appInstanceId,
@@ -329,7 +625,7 @@ final class PasteInbox: ObservableObject {
                 "hash": item.hash,
                 "createTime": item.createTime,
                 "remote": item.remote,
-                "text": item.pasteAppearItem.text ?? "",
+                "text": item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? item.pasteSearchContent ?? "",
             ]
         }
         return try? JSONSerialization.data(withJSONObject: payload)

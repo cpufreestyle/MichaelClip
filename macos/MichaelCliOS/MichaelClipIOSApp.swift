@@ -9,6 +9,7 @@ import UIKit
 struct MichaelClipIOSApp: App {
     @StateObject private var theme = ThemeStore.shared
     @StateObject private var store = PasteStore.shared
+    @StateObject private var watchRelay = WatchRelay.shared
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,10 @@ struct MichaelClipIOSApp: App {
                 .environmentObject(store)
                 .onAppear {
                     AppPaths.ensureAllExist()
+                    // A physical watch is only reachable through the paired
+                    // phone, so the phone relays every paste over
+                    // WatchConnectivity.
+                    watchRelay.start()
                 }
         }
     }
@@ -234,6 +239,9 @@ struct IOSPasteboardView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     IOSPasteboardService.shared.checkNow()
+                    if let first = store.items.first {
+                        WatchRelay.shared.send(first)
+                    }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -276,6 +284,21 @@ private struct IOSPasteCard: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Color.important(scheme))
             }
+            if let shareURL = item.pasteAppearItem.firstFileURL {
+                ShareLink(item: shareURL) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                .buttonStyle(.plain)
+            } else if let shareText = item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? item.pasteSearchContent {
+                ShareLink(item: shareText) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.vertical, Spacing.tiny2X)
         .contentShape(Rectangle())
@@ -298,6 +321,7 @@ private struct IOSPasteCard: View {
         withAnimation {
             justCopied = true
         }
+        WatchRelay.shared.send(item)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             withAnimation {
                 justCopied = false
@@ -694,12 +718,13 @@ struct IOSDeviceDetailView: View {
         Task {
             do {
                 try await pairing.trust(host: host, port: port, token: code,
-                                     peerAppInstanceId: device.endpoint.appInfo.appInstanceId)
+                                     peerAppInstanceId: device.endpoint.appInfo.appInstanceId,
+                                     peerDeviceId: device.endpoint.endpointInfo.deviceId)
                 result = L10n.paired
                 // Remember the address so the peer stays reachable when
                 // discovery is not.
                 KnownPeers.record(KnownPeers.Peer(
-                    deviceId: host,
+                    deviceId: device.endpoint.endpointInfo.deviceId,
                     deviceName: device.endpoint.endpointInfo.deviceName,
                     host: host,
                     port: port,

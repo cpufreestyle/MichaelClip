@@ -16,6 +16,7 @@ final class PairingCode: ObservableObject {
     /// When the current code expires (5 minutes validity)
     private var expiresAt: Date = Date()
     private static let validityInterval: TimeInterval = 300 // 5 minutes
+    private static let codeLength = 6
 
     /// Rate limiting / brute-force protection
     private var failedAttempts: Int = 0
@@ -50,7 +51,7 @@ final class PairingCode: ObservableObject {
             return (false, "Pairing code expired")
         }
 
-        if token == current {
+        if Self.normalize(token) == current {
             failedAttempts = 0
             return (true, nil)
         } else {
@@ -66,6 +67,16 @@ final class PairingCode: ObservableObject {
 
     func isTrusted(_ deviceId: String) -> Bool {
         trusted.contains(deviceId)
+    }
+
+    /// Six digits, zero padded. Peers send the code as a JSON number, which
+    /// drops a leading zero, so a code like 050222 arrived as "50222" and
+    /// never matched. Normalising here fixes every client at once.
+    static func normalize(_ token: String) -> String {
+        let digits = token.filter { $0.isNumber }
+        if digits.isEmpty { return "" }
+        if digits.count >= Self.codeLength { return String(digits.suffix(Self.codeLength)) }
+        return String(repeating: "0", count: Self.codeLength - digits.count) + digits
     }
 
     func grant(_ deviceId: String) {

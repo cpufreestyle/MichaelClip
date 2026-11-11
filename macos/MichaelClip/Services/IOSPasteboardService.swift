@@ -104,6 +104,10 @@ final class IOSPasteboardService: ObservableObject {
         PasteStore.shared.add(data)
         // Auto-sync: a fresh local copy goes to every paired device.
         PasteRelay.shared.forward(data, originId: DeviceIdentity.appInstanceId)
+        #if os(iOS)
+        // A physical watch is only reachable through this phone.
+        WatchRelay.shared.send(data)
+        #endif
     }
 
     /// A hash of the clipboard content (image or text), so copying the same item twice does

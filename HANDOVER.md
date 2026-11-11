@@ -231,6 +231,318 @@ xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClipWatch \
   （BackgroundServiceStartNotAllowedException），已改为 handler.post 延迟
   启动 + try/catch。LAN 403/200 行为已在实体三星上验证。
 
+## 8.6 配对 token 的 key 对不上（2026-10-30，已修复）
+
+**症状**：`/sync/trust` 返回 200 并下发 token，但紧接着的 `/sync/paste`
+一律 403 `{"error":"not paired"}`；三星上表现为配对新版 Mac 后推送失败。
+
+**根因**：服务端用 `peerId` 作 key 存 token，而 `peerId` 取自 **body 里的
+`appInstanceId`**。Android 的 `PairingClient` 只把它放进了 HTTP header，
+于是服务端回退到 `signPublicKey` 当 key —— token 存在 `dGVzdA==` 这种键下，
+客户端却拿 `appInstanceId` 去校验，永远对不上。
+（可在容器里直接看到证据：
+~/Library/Containers/com.michaelqiu.clip/Data/Library/Preferences/com.michaelqiu.clip.plist
+的 `mc.peerTokens` 里出现 base64 公钥作键。）
+
+**修复**：
+- Android `PairingClient`：`appInstanceId` 同时进 body（header 保留兼容）。
+- macOS/iOS/watchOS `PairingClient`：`TrustRequestPayload` 增加 `appInstanceId`
+  字段，值为 `DeviceIdentity.appInstanceId`。
+- 两端 `SyncServer.handleTrust`：body 优先，header 兜底，两者都没有才回退
+  到 `signPublicKey`（兼容只发 header 的老 peer）。
+
+**验证**（Mac 192.168.1.191:13129，curl 复现）：
+```
+trust(appInstanceId in body) -> 200 {"token":"..."}
+pull/paste with that token  -> 200，marker 原样读回
+push without token           -> 403
+cross-peer token             -> 403
+legacy header-only client    -> 200（兜底生效）
+```
+注意：连续调 `/sync/showPairingCode` 会轮换配对码，用旧码 trust 会 403，
+排查时先取码再立即 trust。
+
+## 8.7 对端换 IP 后推送失败（2026-10-30，已修复）
+
+**症状**：手机推送报 `Failed to connect to /192.168.1.189:13129`，但设备列表
+里明明显示 Mac 在 `192.168.1.191`。
+
+**根因**：`KnownPeers` 的行原来用 **host** 当 `deviceId` 存（`deviceId: host`），
+而对端换 IP 后设备 id 不变、host 变了 —— 用 deviceId 或 host 都再也找不到那行，
+地址永远修不回来。
+
+**修复**：配对时改用对端的 `deviceId`（mDNS `endpointInfo.deviceId`）作行键；
+广播兜底发现的 `deviceName` 不是稳定 id，不用它作键。另外：
+- `KnownPeers.adoptPeerAppInstanceId`：推送载荷带的是对端真实
+  `appInstanceId`，据此修行的 identity 与地址；legacy 行顺带重设 host/port。
+- `KnownPeers.updateAddress`：discovery 再见到对端就刷新地址，
+  按 `deviceId` 或 `appInstanceId` 匹配。
+- BonjourService `fetchViaConnection` 解析出 syncInfo 后调用
+  `updateAddress`。
+- Android `DevicesActivity.onDevicesChanged` 同步调用 `updateAddress`。
+
+**已知边界**：配对记录是在配对当时生成的，若配对后对端换了 IP 且期间
+没有任何推送/发现经过，那一行仍是旧地址 —— 但下次发现或推送即自愈。
+彻底重配一次可修所有历史行。
+
+**测试**：`docs/selftest-knownpeers.swift`（12 例）与 `docs/selftest-knownpeers.java`
+（13 例）覆盖配对键、地址刷新、token 存活、空 id 不破坏、origin 排除、
+重复配对不建行等。
+
+## 8.8 Windows 端（2026-10-30，新增第四端）
+
+新增 `windows/`，与 macOS / iOS / Android / watchOS 并列的第五个 target
+（watchOS 已在 8 节记录，这里补齐桌面三端）。协议层与其余端完全一致，
+互相之间已验证互通。
+
+### 技术选型
+
+- **.NET 8 + WPF**（`net8.0-windows`）：Windows 原生桌面栈，与 macOS 的
+  AppKit + SwiftUI 对应。
+- **在 macOS 上交叉编译**：`EnableWindowsTargeting=true` 后本机就能
+  产出 Windows PE。SDK 装到 `/tmp/dotnet`，`windows/build.sh` 会自动找。
+- **同步层不引用 WPF**：`PasteStore` 用普通 `List<T>` + `Changed` 事件而不是
+  `ObservableCollection`，所以同步逻辑可以在任何 OS 上跑测试，不用等
+  Windows 机器。这是本次最重要的设计决定。
+
+### 目录
+
+```
+windows/
+├── MichaelClip.sln
+├── build.sh                 一键构建 + 跑四个测试
+├── MichaelClip/
+│   ├── Brand.cs             品牌常量
+│   ├── L10n.cs              中英双语
+│   ├── Models/              SyncProtocol（wire DTO）+ PasteModels
+│   ├── Sync/                SyncServer、PairingClient、PairingCode、
+│   │                        PeerTokens、KnownPeers、PasteRelay、
+│   │                        SyncClient、SecureIdentity、SettingsStore、
+│   │                        NetworkInfo、MdnsBrowser、BroadcastDiscovery
+│   ├── Services/            ClipboardService（STA 线程轮询）
+│   ├── Theme/               Dark/Light.xaml + ThemeManager
+│   └── Views/               MainWindow + 四个屏幕（纯代码，无 XAML 分屏）
+└── tests/                   五个控制台测试工程
+```
+
+### 协议一致性（已对齐的坑）
+
+- **`appInstanceId` 必须进 body**：8.6 修的 token key 问题在 Windows 端
+  一开始就做对了——`PairingClient` 同时写 body 和 header，
+  `SyncServer.handleTrust` body 优先、header 兜底。
+- **mDNS 不用 PTR 答案里的 TXT**：macOS 的 `NWListener` 会把 additional 段的
+  压缩指针指进 rdata，任何解析器都没法当名字读（详见
+  `MdnsBrowser.cs` 里 `ReadName` 的注释）。Windows 端因此走
+  「PTR 答案取实例名 → HTTP `/sync/syncInfo` 拿完整信息」，
+  与 Swift 端 `fetchViaConnection` 同一条路。
+  `ReadName` 有两个必须处理的细节：根标签的 1 字节要计入 `end`；
+  指针之后的标签不能再改 `end`。
+- **mDNS socket 必须绑临时端口**：绑 5353 会收到自己组播查询的回环，
+  看起来就是「一个设备也没发现」。
+- **`HttpListener` 不接受前缀里写 0**：所以端口回退是固定列表
+  13129→13134，不像 macOS 能拿 OS 指的临时端口。回退期间
+  `/sync/syncInfo` 报告真实端口。
+- **剪贴板必须走 UI 线程**：Windows 剪贴板是 STA 资源，轮询里直接读会抛。
+- **浅色 warning 色**：macOS 那边「白字看不清」的教训沿用过来，
+  Light.xaml 的 `Warning` 用深琥珀 `#8A5A00` 而不是亮琥珀。
+
+### 测试（四个工程，全部在 macOS 上交叉编译运行）
+
+| 工程 | 覆盖 |
+|------|------|
+| `tests/ProtocolCompatibility` | JSON 字段名、TXT 分块、`PickBestHost`、Paste 载荷键名 |
+| `tests/SyncServerTests` | 完整链路 + 鉴权门（无 token/跨 peer/错码/未知路由） |
+| `tests/InteropTests` | 客户端配对、推送、读回、KnownPeers 行键 |
+| `tests/StartupTests` | 起全部服务、mDNS 发现、密钥、干净停机 |
+
+四个都自带 in-process peer，不依赖别的机器开着——之前依赖真机 Mac 的版本
+因为 macOS app 失焦就挂起网络，测试时通时不通，改成自举后稳定。
+
+```
+cd windows && ./build.sh     # 构建 + 四个测试
+```
+
+
+### 快捷键（2026-10-30，参考 CrossPaste 补齐）
+
+反编译 CrossPaste 的 `com.crosspaste.listener.*` 拿到完整设计后实现。macOS 端
+本来只有 4 个写死的快捷键且不可改，Windows 端原本一个都没有。
+
+**十个动作**（对齐 `DesktopShortcutKeys` 的常量名）：
+`paste`、`paste_plain_text`、`paste_primary_type`、`paste_local_last`、
+`paste_remote_last`、`show_main`、`show_search`、`hide_window`、
+`toggle_pasteboard_monitoring`、`toggle_encrypt`。
+
+**默认值**：`paste` 用 CrossPaste 自己的 Windows 默认 `29+47`（Ctrl+V），
+从 CrossPaste 迁过来的用户发现它已经设好了。窗口类快捷键**故意和 CrossPaste
+的文件不一样**：它的三个平台文件都写 `42+3675+51`，那是 macOS 键码
+（42=Shift、3675=Cmd、51=S），原样搬到 Windows 会指向一个不存在的键。
+这里用 Windows 等价物 `Ctrl+Alt+Win+S` / `Ctrl+Alt+Win+O`，修饰键形状保持一致。
+
+**键码用 JNativeHook 编码而非 Win32**：CrossPaste 的 properties 存的是
+JNativeHook 码（29=Ctrl、3675=Meta、1=Esc、31=S、47=V），所以键表照抄这套编号，
+快捷键才能和 CrossPaste 互通。钩子收到的是 Win32 码，
+`KeyboardKeys.Win32ToJnh` 负责翻译——没在表里的键直接忽略，不让它误触动作。
+
+**两个从 CrossPaste 抄来的行为，都是用户可见的**：
+1. **粘贴抑制**：App 自己写剪贴板后 500ms 内不观察自己的写入，否则每次粘贴
+   都会在历史里多生成一条。
+2. **编辑模式**：设置页捕获新绑定时，按键上报给 UI 而不是触发动作——
+   按 S 是在重绑快捷键，不是弹出主窗口。
+
+**匹配规则**：绑定和按住的键集合必须完全相等，多个匹配时取最长的那组。
+所以 Ctrl+Alt+S 不会同时触发 Ctrl+S 的绑定。
+
+**兜底**：钩子启动失败（安全软件拦截键盘钩子）时记日志、设置页显示警示，
+App 继续跑，同步不受影响。已验证这条路径。
+
+### 未验证 / 边界
+
+- **没在真 Windows 上跑过**：只有交叉编译 + 在 macOS 上跑 Windows 专属代码
+  路径（`HttpListener`、同步层、键码翻译表）。WPF 界面渲染、剪贴板 STA、
+  系统托盘都没验。
+- **UDP 广播兜底**没在 Windows 上验（macOS 宿主没有广播域）。
+- **键盘钩子本身**没在真 Windows 上验：`SetWindowsHookEx(WH_KEYBOARD_LL)`
+  只在 Windows 存在，macOS 上跑不了。键码翻译、匹配规则、持久化、抑制窗口
+  都有测试覆盖，钩子的注册与回调节奏没有。
+- **只捕获文本**，图片/文件格式没接，与 iOS 端当前取舍一致。
+- 真机部署需要 Windows 机器：`dotnet publish -r win-x64` 或 VS 直接跑。
+
+## 8.9 Android 剪贴板键盘 IME（2026-10-30，新增）
+
+对照 CrossPaste Android 版的 `com.crosspaste.input.KeyboardService`（从三星机
+上的 APK 用 dexdump 反推：BIND_INPUT_METHOD + `android.view.InputMethod`，
+键盘里展示剪贴板历史、点击条目 commitText），用原生 View 实现了同能力键盘：
+
+- `android/src/com/michaelqiu/clip/input/ClipboardKeyboardService.java`：
+  IME 本体。读 `PasteStore` 历史（不申请剪贴板权限），搜索 + 类型 chips 过滤，
+  点文本条目 `commitText` 直插输入框；图片/文件条目写回系统剪贴板让目标
+  App 自己粘贴；底部按键栏：切键盘（系统选择器）/ 空格 / 退格 / 回车。
+- manifest 加 IME service 声明 + `res/xml/method.xml`；
+  `resizeableActivity` + `configChanges` 支持分屏/旋转。
+- 高度自适应：键盘占窗口 45%（220–420dp 钳制），`onConfigurationChanged`
+  重算，分屏拖动不会把历史列表压扁。
+- `ClipboardStore.current()` 跳过空文本 clip（之前会存成 "(空) 0 B" 垃圾条目）。
+
+**验证**（模拟器 test_avd，Android API 34）：
+
+```bash
+adb -s emulator-5554 install -r android/build/michaelclip.apk
+adb shell ime enable com.michaelqiu.clip/.input.ClipboardKeyboardService
+adb shell ime set com.michaelqiu.clip/.input.ClipboardKeyboardService
+# 打开 App → 点搜索框 → MichaelClip 键盘弹出，显示历史
+# 输入 ime-test-9527 → Ctrl+A/Ctrl+C → 历史出现 "ime-test-9527 · 13 B"
+# 点键盘里的历史条目 → commitText 插入，Toast "已发送"，键盘收起
+```
+
+最终包已装到三星 S25 Ultra（R5CY249VM4N）。真机上 IME 注册、启用、
+键盘弹出、历史展示都已确认；commitText 插入一步因手机中途锁屏没跑完，
+用户手动解锁后按上面模拟器路径点一次即可确认。
+
+### 8.9.1 CrossPaste 风格键盘升级（2026-10-31）
+
+用户反馈键盘"和 CrossPaste 不太一样"。真 CrossPaste 在模拟器上因 Pairip
+防篡改跑不起来，改用 `aapt2 dump strings split_config.zh.apk` 提取的中文
+文案反推原版结构，逐项对齐：
+
+- "最新剪贴板"预览卡：最新一条大字展示 + 上一条/下一条翻页，点文本直接
+  commitText 插入（对应原版"预览最新的剪贴板内容"）。
+- 底部标签页：剪贴板内容 / 最近项目（最近 8 条），对应原版双 tab。
+- 相对时间：刚刚 / N分钟 / N小时 / N天，替换原来的字节数展示。
+- 空态文案对齐原版语气："剪贴板内容会显示在这里，点一下打开 MichaelClip。"
+- 实时记录：IME `onCreate` 注册 `OnPrimaryClipChangedListener`，剪贴板一变
+  就写 PasteStore 并刷新预览卡；`ClipboardStore.lastHash` 持久化到
+  SharedPreferences，进程重启时 catch-up 补录没人看着期间的复制。
+
+**验证**（模拟器，2026-10-31）：Gboard 输入 michael-gamma-2026 → 长按复制 →
+切回 MichaelClip 键盘，预览卡与列表实时显示该条"刚刚"；点预览卡文本插入
+Chrome 地址栏成功、键盘自动收起。新包已装三星 S25 Ultra（R5CY249VM4N）。
+
+### 8.9.2 语音搜索 + 收藏过滤（2026-10-31，用户确认后续作）
+
+补齐 CrossPaste 键盘剩下的两个功能：
+
+- 语音搜索：搜索框旁 🎤 按钮，进程内 `SpeechRecognizer`（IME 没有
+  `startActivityForResult`，intent 弹窗路线不可用），识别结果直接填搜索框；
+  不可用时 Toast 提示。manifest 加 `<queries>` 声明。
+- 收藏过滤：底部第三个 tab"收藏项目"，列表长按条目切换 `favorite`
+  （`PasteStore.update` 新增持久化单条变更），条目标题前显示 ★；
+  `PasteData.favorite` 字段原本就有，同步协议自动带上。
+
+**验证**（模拟器）：长按 michael-gamma-2026 条目出现 ★，切"收藏项目" tab
+只显示该条。语音在模拟器无识别服务（弹"语音搜索不可用"），真机依赖
+Google 语音服务。新包已装三星 S25 Ultra。
+
+## 8.10 Apple Watch 实体表 WatchConnectivity 桥接打通（2026-11-01）
+
+### 8.10.1 实体表局域网限制与根因分析
+
+- 用户反馈：实体表打开后「没有弹网络允许」，Mac「Apple Watch 屏幕镜像」提示 `Ming的Apple Watch must be running watchOS 27.0 or above to screen share with this Mac`，用户询问「要不要换手表」。
+- **无需换手表**：Mac 屏幕镜像是 macOS 系统的投屏辅助功能，版本限制仅影响在 Mac 屏幕上看表盘，不影响 watchOS 26.6（Series 6）运行 App 和剪贴板互通。
+- **不弹网络允许与搜不到的根因**：实体 Apple Watch 通过蓝牙经 iPhone 代理上网，没有独立的局域网 IP 与广播域，mDNS 组播不会发到外部局域网，因此 watchOS 既不会弹本地网络权限弹窗，Mac/安卓的 Bonjour 扫描也永远看不到手表。
+
+### 8.10.2 方案二实施：WatchConnectivity iPhone 桥接
+
+采用 Apple 官方推荐的配套 App + `WatchConnectivity` 桥接链路：
+
+1. **工程结构配套化**：
+   - 手表 target `MichaelClipWatch` 配置 `WKWatchOnly = NO`，`WKCompanionAppBundleIdentifier = com.michaelqiu.clip.ios`，bundle id 对齐为 `com.michaelqiu.clip.ios.watchkitapp`。
+   - iOS target `MichaelCliOS` 增加 `Embed Watch Content` 阶段（`dstSubfolderSpec = 16`，`dstPath = $(CONTENTS_FOLDER_PATH)/Watch`）与 target 依赖，打包时自动内嵌手表端。
+   - 证书自动续签：手表端使用 `-allowProvisioningUpdates` 成功完成开发证书与描述文件签署。
+2. **双向通信链路**：
+   - iOS 侧 `macos/MichaelCliOS/WatchRelay.swift`：监听 `WCSession`，前台用 `sendMessage`、后台离线用 `updateApplicationContext`；收到外部设备（Mac / Android）推来的剪贴板时自动通过 `WatchRelay.shared.send(data)` 推给手表；收到手表发送的剪贴板时写入手机剪贴板并 `PasteRelay.shared.forward` 扇出到局域网所有配对设备。
+   - 手表侧 `macos/MichaelClipWatch/WatchSyncService.swift`：`WatchPasteInbox` 接入 `WCSessionDelegate`，接收并展示最新剪贴板；点击条目触发 `WatchPasteInbox.shared.send`，送回手机中转扇出。
+3. **验证与部署**：
+   - macOS、iOS、watchOS 三端全部构建成功（`BUILD SUCCEEDED`）。
+   - `codesign --verify --deep` 确认内嵌签名无误。
+   - 包含 Watch App 内嵌的完整 iOS 包已安装到 `michael的iPhone`（00008101-001E0CEC26A0001E）。
+
+## 8.11 性能与多端存储/传输专项优化（2026-11-01）
+
+### 8.11.1 优化项与落地实现
+
+1. **macOS / iOS PasteStore 异步持久化与去重重排**：
+   - 文件：`macos/MichaelClip/Model/PasteStore.swift`
+   - **异步写入**：将每次 `save()` 中的 JSON 序列化与文件原子写入迁移至 `DispatchQueue.global(qos: .utility)` 异步执行，去除主线程 UI 卡顿。
+   - **智能去重提升**：重新复制历史项时，自动剔除旧副本并重排至首位，避免历史列表重复堆积冗余项；2 秒内重复触发保持幂等保护。
+2. **WatchRelay 离线队列可靠性增强**：
+   - 文件：`macos/MichaelCliOS/WatchRelay.swift`
+   - 增加 `session.transferUserInfo(payload)` 作为备用通道。当手表处于息屏休眠或暂不可达时，保证多次连续复制的内容均能按序排队入库，避免单次 `updateApplicationContext` 覆盖历史。
+3. **Android PasteStore 原子安全写入与流式加载**：
+   - 文件：`android/src/com/michaelqiu/clip/core/PasteStore.java`
+   - **原子双写**：采用 `.tmp` 文件写入并原子重命名，防止进程突然杀后台导致 `pastes.json` 文件损坏；写入操作迁移至后台线程。
+   - **标准读取**：废弃不可靠的 `fis.available()`，使用 `ByteArrayOutputStream` 流式读全缓冲。
+   - **相同内容去重前置**：对齐 macOS 逻辑，历史项再次复制时自动浮至顶部。
+
+### 8.11.2 编译与回归验证
+
+- macOS 与 iOS target 重新构建通过，`codesign --deep` 签名校验完整。
+- Android `android/build.sh` 离线编译与签名打包通过。
+- 运行时端到端验证通过：重复复制不同条目自动去重前置，后台 JSON 写入实时持久化验证一致。
+
+## 8.12 实机双向全链路部署与实测（2026-11-01）
+
+### 8.12.1 实机部署状态
+
+- **Mac 宿主**（`192.168.1.191:13129`）：应用重编译并部署到 `/Users/a1-6/Desktop/MichaelClip.app`，PID 34021 后台常驻监听，Bonjour 组播正常广播。
+- **三星 S25 Ultra 实体机**（`SM-S9380`，`192.168.1.251:13129`）：
+  - 最新 APK 重新编译并覆盖安装成功（Streamed Install Success）。
+  - 前台 Activity 与后台 SyncServer 启动，端口 13129 正常监听。
+- **iPhone 12 mini 实体机**（`00008101-001E0CEC26A0001E`）：
+  - 完整内嵌 Watch App 的 `MichaelCliOS.app` 已预装写入，锁屏解锁后可直接拉起。
+
+### 8.12.2 真机双向跨网络实测（ALL PASS）
+
+1. **Mac → 三星 S25 Ultra 推送**：
+   - 提取 Android 当前配对码 `158371`，调用 `/sync/trust` 完成安全鉴权取得 Token。
+   - 推送带标记文本 `deploy-test-from-mac-to-s25-...`，Android HTTP 200 返回 `"ok"`。
+   - Android 端 `/pull/paste` 拉取回读，新内容完整入库且哈希匹配一致。
+2. **三星 S25 Ultra → Mac 逆向推送**：
+   - Android shell 内调用 curl 请求 Mac 的 `/sync/showPairingCode`（`663835`）。
+   - Android 向 Mac 发起 `/sync/trust` 并获得合法 Token。
+   - Android 向 Mac 推送 `real-device-android-to-mac-...`，Mac 返回 200 `"ok"`。
+   - Mac 端 `pastes.json` 实时更新，首条记录确认来源为 `SM-S9380 (Galaxy S25 Ultra)`。
+
 ## 9. 快速排障
 
 ```bash
@@ -253,3 +565,139 @@ adb -s <serial> logcat -d | grep -iE "PairingClient|found peer"
 测试设备：三星 S25 Ultra R5CY249VM4N，iPhone 12 mini 00008101-001E0CEC26A0001E。
 watch 测试：Apple Watch Series 12 (46mm) 模拟器 EB3E72DA-E0CE-4F9F-B712-DF5AC0A8FDCF；
 实体表 Ming的Apple Watch（Series 6）需先在配对 iPhone 上装 host app 后再装表。
+
+---
+
+## 12. Android→Mac 收不到：配对 token 被丢弃（2026-11-08，已修复）
+
+**现象**：三星手机复制内容，Mac 端列表毫无反应；连续多台安卓机同样收不到。
+
+**根因（两个叠加）**：
+
+1. **`PairingClient.trust()` 把 `/sync/trust` 返回的 token 丢掉了**。
+   服务端在配对成功时返回 `{"token":"<32位hex>"}`，这是后续每次
+   `/sync/paste` 都必须带的 `X-MC-Token`。原实现是
+   `return code == 200 ? "ok" : resp;`——成功时只返回字面量 `"ok"`，
+   body 被扔掉。`DevicesActivity` 里
+   `new JSONObject(result).optString("token","")` 因此永远解析失败，
+   `peerToken` 恒为空串，`KnownPeers` 里那一行没有 token。
+   结果手机每次推送都不带 `X-MC-Token`，Mac 的
+   `PeerTokens.isValid` 直接 403 `{"error":"not paired"}`。
+   Mac 端为什么一直是好的：Swift 侧 `PairingClient.trust` 有正确解析
+   `resp["token"]` 并 `KnownPeers.savePeerToken`，只有 Java 侧漏了。
+
+2. **配对码以 0 开头时永远配对不上**。
+   客户端按 JSON **数字**发 `token`（`pairing.put("token", tokenInt)`），
+   前导零被吃掉：`050222` 到服务端变成 `50222`。而两端
+   `PairingCode.verify` 都是裸字符串比对 `code.equals(submitted)`，
+   6 位含前导零的码必然不相等 → `Invalid pairing code`。
+   约 10% 的配对码（首位为 0）会命中，表现为
+   「明明输对了却配对失败」。这也解释了历史上
+   「电脑端配对码输的正确，但是无法配对」的反馈。
+
+**修复**：
+
+- `android/.../core/PairingClient.java`：成功时返回原始 body（含 token），
+  失败时返回 `error:` 前缀，调用方据此区分成功/拒绝/传输失败。
+- `android/.../ui/DevicesActivity.java`：成功判定从
+  `result.contains("ok")` 改为 `!result.startsWith("error:")`，
+  并真正把 `token` 存进 `KnownPeers.record(...)`。
+- `android/.../core/PairingCode.java` + `macos/.../Sync/PairingCode.swift`：
+  新增 `normalize()`，比对前统一补零到 6 位。改在服务端归一化，
+  所有客户端（含历史/第三方）一次全覆盖。
+- `android/.../core/SyncServer.java`：`handleTrust` 通过后把 peer 的
+  host 记进 `KnownPeers`。原来 Mac 主动向手机配对时，手机侧不建行，
+  `PasteRelay` 空转，手机复制的内容根本没有推送目标。
+
+**验证（协议级，Mac 192.168.1.105:13129 实跑）**：
+
+| 场景 | 结果 |
+| --- | --- |
+| 配对码 `072720`（首位 0）发 int token | 修复前 `403 Invalid pairing code`；修复后 `200 {"token":"2A31…"}` |
+| `/sync/paste` 带 token | `200 "ok"`，内容进入 `PasteStore` 列表顶部 |
+| `/sync/paste` 不带 token（旧代码路径） | `403 {"error":"not paired"}` |
+| `/pull/paste` 回读 | 新条目完整、hash 一致 |
+
+存储位置：`~/Library/Containers/com.michaelqiu.clip/Data/Library/Application Support/MichaelClip/pastes.json`
+（macOS target 带 app-sandbox，Debug/Release 都走容器路径；
+`~/Library/Application Support/MichaelClip/pastes.json` 是更早的非沙盒构建残留，不要再以它判断同步是否生效）。
+
+**重要：必须重新配对**。token 是配对时一次性下发并持久化的，
+旧配对记录里没有 token，装上新 APK 也不会自动补上。
+手机上旧行还指向已失效的 Mac IP（`192.168.1.189`，现为 `192.168.1.105`），
+所以即使没有 token 问题也是连不通的。重配步骤：Mac 端看 6 位码 →
+手机「设备」页选中 Mac → 输入 → 提交；Toast 显示 `paired` 即成功
+（显示 `paired, but no token` 说明 body 里没有 token，需要再排查）。
+
+**未完成**：真机 UI 自动化配对。本次 USB 连接每 20–60 秒掉线一次，
+`uiautomator dump` 拿不到稳定窗口，多点触控序列无法可靠执行。
+APK 已构建并安装到 USB 在线的那台三星（`michaelclip.apk`，
+`bash android/build.sh` 产出），协议级验证已覆盖全部改动逻辑。
+
+---
+
+## 13. 续：推送被拒要看得见 + 后台地址刷新（2026-11-08）
+
+在 §12 两个根因之外，补两个会让「修好了又坏掉」的缺口。
+
+**13.1 推送被 403 时用户端无任何提示**
+
+原来 `SyncClient.pushPaste` 只打 `Log.w`，界面上什么都看不到。
+用户看到的永远是「复制了但电脑没反应」，无法区分是没配对、没连上、
+还是对方没开机——这也是历史上反复排查不到位的原因之一。
+
+- `SyncClient` 增加 `lastPushStatus` 静态字段 + `consumePushStatus()`，
+  403 记 `not-paired`，其他非 200 记 `http-<code>`。
+- `MainActivity` 的剪贴板轮询（主线程，400ms）在转发后取一次状态并 Toast：
+  - `not-paired` → 「同步被拒绝：这台设备和对方已不再是配对状态，请到「设备」页重新配对」
+  - 其他 → 「同步失败，请检查两台设备是否在同一网络」
+- 用完即清空，一次失败推送只弹一次，不会每 400ms 重复。
+
+**13.2 Mac 换 IP 后手机仍推给旧地址**
+
+`KnownPeers.updateAddress` 只在 `DevicesActivity` 开着时才会被调用
+（`refreshAddresses` ← mDNS 回调）。用户日常不会开着设备页，
+所以 Mac 一换 IP，手机就持续推给失效地址，表现同样是「收不到」。
+本次实测 Mac 的 IP 在会话内从 `192.168.1.105` 变成 `192.168.1.115`，
+这个路径是必然会踩的。
+
+- `SyncService`（常驻前台服务，生命周期长于 Activity）新增一个
+  `BonjourDiscovery` 实例，唯一职责就是把发现的设备地址写回
+  `KnownPeers.updateAddress`。
+- `updateAddress` 内部在地址未变时直接 return，所以 mDNS 周期性的
+  重复通告不会反复写 SharedPreferences。
+- `onDestroy` 里 stop，服务重建时 `startAddressRefresh` 有判空保护。
+
+注意：这条只对「用设备页正常配对过、row 以真实 deviceId 为键」的行生效。
+历史上按 IP 寻址的老行（`deviceId` 就是 IP 字符串）匹配不上，
+但老行本来也必须重配才能拿到 token，重配后即以真实 deviceId 为键，
+之后地址刷新就一路有效。
+
+**构建与安装**
+
+```
+cd /Users/a1-6/MichaelClip/android && bash build.sh
+adb install -r build/michaelclip.apk
+```
+
+APK 同时放了一份在桌面：`~/Desktop/MichaelClip-android.apk`。
+
+---
+
+## 14. 跨端隔空投送（文件快传）、Windows 右键菜单、系统 AirDrop 结合与 CLI 实现（2026-11-11）
+
+1. **Windows 桌面端增强（文件拖拽 / 选择投送 / 资源管理器右键菜单 / 剪贴板自动中继）**：
+   - [`windows/MichaelClip/App.xaml.cs`](file:///Users/a1-6/MichaelClip/windows/MichaelClip/App.xaml.cs)：
+     - 接入 `SyncServer.Shared.OnRemoteItemAccepted` 回调，当 `enableRelay` 开启时，远端发来的内容直接通过 `ClipboardService.Shared.WriteToClipboard` 写入 Windows 系统剪贴板（无需打开窗口直接 `Ctrl+V`）。
+     - 支持 `--send <filePath>` 命令行启动参数与 `SendFileFromCommandLine`，将文件落入 `%APPDATA%\MichaelClip\files` 并通过 `PasteRelay` 广播给所有已配对设备。
+   - [`windows/MichaelClip/Views/Views.cs`](file:///Users/a1-6/MichaelClip/windows/MichaelClip/Views/Views.cs)：
+     - 剪贴板主界面支持**直接拖拽文件投送（Drag & Drop）**及「投送文件…」按钮。
+     - 设置页 `enableRelay` 开关接入 `SettingsStore` 持久化，并新增**「注册右键菜单（通过 MichaelClip 隔空投送）」**按钮（写入 `HKCU\Software\Classes\*\shell\MichaelClip\command`，免管理员权限）。
+2. **三端 `/pull/file` 文件实体拉取实现**：
+   - macOS（[`SyncServer.swift`](file:///Users/a1-6/MichaelClip/macos/MichaelClip/Sync/SyncServer.swift)）、Windows（[`SyncServer.cs`](file:///Users/a1-6/MichaelClip/windows/MichaelClip/Sync/SyncServer.cs)）、Android（[`SyncServer.java`](file:///Users/a1-6/MichaelClip/android/src/com/michaelqiu/clip/core/SyncServer.java)）全面实现 `POST /pull/file`（受 `PeerTokens` 鉴权 + 沙盒路径防穿越保护），返回 `{fileName, base64}`。
+3. **macOS / iOS 原生 AirDrop 与系统分享联动**：
+   - [`PasteboardView.swift`](file:///Users/a1-6/MichaelClip/macos/MichaelClip/Views/PasteboardView.swift)：卡片悬浮按钮与右键菜单新增「分享 / 隔空投送」，优先调用 `NSSharingService(named: .sendViaAirDrop)`，回退至 `NSSharingServicePicker`。
+   - [`MichaelClipIOSApp.swift`](file:///Users/a1-6/MichaelClip/macos/MichaelCliOS/MichaelClipIOSApp.swift)：卡片新增原生 `ShareLink` 按钮，一键呼出 iOS/iPadOS 系统分享面板（含 AirDrop）。
+4. **macOS CLI 命令行工具 (`mclip`) 真实安装与状态持久化**：
+   - [`SettingsViews.swift`](file:///Users/a1-6/MichaelClip/macos/MichaelClip/Views/SettingsViews.swift)：`CliToolDetail` 实现真实的 `mclip` 脚本生成（支持 `mclip copy/paste/code/info`）、`0755` 权限设置与 `@AppStorage("mc.cliInstalled")` 状态持久化。
+
