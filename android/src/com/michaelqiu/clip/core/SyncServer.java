@@ -316,6 +316,13 @@ public final class SyncServer {
                 // The pasteboard list is what the user sees, so a push lands
                 // there too and survives a restart.
                 PasteStore.get(AppContext.get()).add(d);
+                // Parity with the Mac, whose enableClipboardRelay writes every
+                // received paste to the system clipboard. Without this a copy
+                // made on the desktop only reaches the list here, and pasting
+                // somewhere else on the phone still gives the old contents.
+                if (ClipboardStore.clipboardText(item) != null) {
+                    ClipboardStore.get(AppContext.get()).write(d);
+                }
                 PasteRelay.get().forward(AppContext.get(), d, originId);
             } catch (Exception ignored) {}
             return HttpResponse.ok("\"ok\"");

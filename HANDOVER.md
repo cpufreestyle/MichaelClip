@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-10-29  |  仓库状态：main + 未提交的 watchOS 支持（见第 10 节）
+最后更新：2026-11-30  |  仓库状态：main 已关联 GitHub 私有远端（见第 20 节）
 
 ## 1. 项目是什么
 
@@ -701,3 +701,281 @@ APK 同时放了一份在桌面：`~/Desktop/MichaelClip-android.apk`。
 4. **macOS CLI 命令行工具 (`mclip`) 真实安装与状态持久化**：
    - [`SettingsViews.swift`](file:///Users/a1-6/MichaelClip/macos/MichaelClip/Views/SettingsViews.swift)：`CliToolDetail` 实现真实的 `mclip` 脚本生成（支持 `mclip copy/paste/code/info`）、`0755` 权限设置与 `@AppStorage("mc.cliInstalled")` 状态持久化。
 
+
+---
+
+## 14. Mac→手机也收不到：对端配对进来时本机不记地址（2026-11-15，已修复）
+
+**现象**：手机复制 → Mac 能收到（§12/§13 修好后），但 Mac 复制 → 手机收不到。
+用户实测把一段投票文案复制到 Mac，手机列表毫无反应。
+
+**根因**：`mc.knownPeers` 里一条记录都没有。
+`PasteRelay.forward` 开头就是 `guard !peers.isEmpty else { return }`，
+没有对端就什么都不做，且不报错——所以表现为「复制了但对方没反应」。
+
+一条记录都没有的原因是：用户只在手机上输入了 Mac 的配对码（单向配对）。
+这条路径只让**手机**记下了 Mac；Mac 侧 `handleTrust` 当时只做了
+`PairingCode.grant` + `PeerTokens.issue`，没有把自己这侧的 peer 行写下来，
+于是 Mac 既不知道手机在哪，也没有推送目标。
+
+**修复**：`macos/MichaelClip/Sync/SyncServer.swift` 的 `handleTrust` 在配对通过后
+把 `peerHost` 记入 `KnownPeers`，与 §13 里 Android 侧同样的改动对齐。
+`peerHost` 原本已经透传到 `route()`，只是没往下传。
+
+**顺带修**：`PasteRelay.forward` 里 `try?` 把推送失败吞掉了。
+改成 `do/catch` + `NSLog`，至少日志里能看到地址和原因。
+
+**验证（真机，S25 Ultra 192.168.1.251 ↔ Mac 192.168.1.136）**：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 手机向 Mac 提交配对码 | `200 {"token":"…"}`，Mac 侧生成 `mc.knownPeers` 行 |
+| Mac 向手机提交配对码 | `200 {"token":"…"}`，Mac 拿到手机颁发的 token |
+| Mac 复制投票文案 | relay 日志 `push ok to 192.168.1.251:13129` |
+| 手机 `/pull/paste` 回读 | 首条 `source=com.openai.codex`，内容完整 |
+| 手机微信发表框 | 文案已在输入框内，剪贴板建议栏同步显示 |
+
+**协议特性（不是 bug，但要知道）**：这个实现里 token 是**接收方颁发给发送方**的，
+所以双向推送需要两个方向各配对一次。只做「手机输 Mac 的码」这一遍，
+Mac→手机仍然 403 `not paired`。要两边都能互推，Mac 的「设备」页里也要
+选中手机、输入手机显示的那个码再配对一次。
+
+**排查时踩的两个坑，记下来免得再犯**：
+
+1. **`UserDefaults` 的改动不会自动被运行中的 App 看到。**
+   cfprefsd 有自己的缓存，直接改 plist 文件后运行中的进程仍读旧值，
+   表现为「文件里明明有，App 却说 peers=0」。必须 `killall cfprefsd`
+   再重启 App。这也是为什么最后是用 App 自己的配对流程拿到 token、
+   再手动补行来验证的。
+2. **`PlistBuddy -c "Add :key data <b64>"` 存的是 base64 文本本身，
+   不是解码后的字节。** 写出来的值长度等于 base64 字符串长度，
+   App 拿 `data(forKey:)` 读到的是 base64 文本，`JSONDecoder` 直接失败。
+   要写 Data 类型的键值，用 python `plistlib` 或 `plutil`，
+   `PlistBuddy` 的 `data` 参数不能用来写二进制内容。
+   验证时也要用 `plutil -p` 看类型和字节数，不要用 `PlistBuddy Print`
+   再自己 base64 解一遍——那样会把错误值验证成「正确」。
+
+**存储路径**：`~/Library/Containers/com.michaelqiu.clip/Data/Library/Preferences/com.michaelqiu.clip.plist`
+（macOS target 带 app-sandbox）。`~/Library/Preferences/` 下那份是更早的
+非沙盒构建残留，App 现在不读它。
+
+---
+
+## 15. 复制后变乱码：HTML 抢先于纯文本（2026-11-15，已修复）
+
+**现象**：在聊天窗口里复制一段带格式的文字，剪贴板立刻变成
+
+```
+<head><meta charset="UTF-8"></head><pre style="scrollbar-width: none !important; --tw-border-s…
+```
+
+列表里显示成「网页 · 4 KB」，粘到手机上也同样是这串标签，可用性为零。
+
+**根因**：`PasteboardService.from(pasteboard:)` 的读取顺序是
+图片 → URL → **HTML** → RTF → 文本。聊天/邮件类客户端复制时会把
+**同一段内容同时放好几个 flavour**：纯文本放在 `.string`，HTML 放在
+`.html`，而那个 HTML 往往只是渲染用的外壳（`<head><meta charset>` +
+`<pre style=…>` 包一层）。HTML 排在前面，于是拿到的永远是外壳，
+用户看到的正文被丢掉。
+
+**修复**：把纯文本提到 HTML/RTF 之前。
+
+优先级现在是：图片 → URL → 纯文本（含颜色识别）→ HTML → RTF → 文本兜底。
+
+只有当剪贴板**没有**纯文本 flavour 时才落到 HTML，所以真正的富文本复制
+（比如只带 HTML 的网页片段）仍然保留原行为。空字符串会跳过，避免
+一次「复制了空白」把后面的 HTML 分支堵死。
+
+**验证**（同一份内容同时按两种 flavour 写入剪贴板，string 442 B /
+html 517 B）：
+
+| 指标 | 修复前 | 修复后 |
+| --- | --- | --- |
+| 捕获 pasteType | 2（网页） | **0（文本）** |
+| 内容 | `<head><meta charset=…` | 正文原文 |
+| `html` 字段 | 有 | 无 |
+| Mac 剪贴板是否被回写污染 | 会 | 不会（442 B，无标签） |
+| 手机侧收到 | HTML 壳 | 纯文本 |
+
+复现脚本：`/tmp/setclip.swift`（同时 `setString` + `setData(.html)`）。
+
+---
+
+## 16. 手机端收到后不写系统剪贴板（2026-11-15，已补齐）
+
+**现象**：Mac 复制后，手机 MichaelClip 列表里出现了，但在微信里长按粘
+出来还是旧内容。用户感知就是「没复制到手机」。
+
+**根因**：Mac 端有 `enableClipboardRelay`（默认开），收到远端内容会直接
+写进 `NSPasteboard`；Android 端 `/sync/paste` 只做了 `inbox.add` +
+`PasteStore.add`，**没有写系统剪贴板**。两端行为不对称。
+
+**修复**：
+
+- `android/.../core/ClipboardStore.java` 新增 `clipboardText(PasteItem)`，
+  按 text → url → html 取可往返剪贴板的字符串；`write()` 改成写入后
+  同步更新 `lastHash` 并持久化。
+- `android/.../core/SyncServer.java` 在 `/sync/paste` 入库后调用
+  `ClipboardStore.write(d)`。
+
+**为什么必须更新 `lastHash`**：不更新的话，写入动作会被 400 ms 的剪贴板
+轮询当成「用户新复制」再采集一次，然后 relay 回推给 Mac。虽然两边都按
+hash 去重、不会无限循环，但会多一跳并可能触发反复提示音——正是之前
+「不停跳黏贴 / 嘟嘟叫」那类问题的诱因。
+
+图片和文件暂不自动写回剪贴板：需要先把文件注册成 `content://` URI，
+接收路径还没有做这层，目前只在列表里可见。
+
+**验证**：Mac 复制 → 手机 `inbox` 顶部出现该条（type 0）→ 三星
+SystemUI 日志出现 `Copy toast is shown by 10113`（10113 = MichaelClip 的
+uid），说明系统剪贴板确实被写入。
+
+---
+
+## 17. 设置页新增「支持作者」（2026-11-16）
+
+按之前定下的方案做的：**一张静态收款码图片，零 SDK、零网络请求**。
+
+**入口**：设置 → 支持作者（设置侧栏第 7 项，图标 `cup.and.saucer`）。
+
+**实现**：`macos/MichaelClip/Views/SettingsViews.swift` 的 `SupportDetail`。
+
+- 有图时：白色圆角卡片内按 200×200 显示，按钮变成「更换收款码…」。
+- 没图时：虚线框 + `qrcode` 图标 + 「还没有收款码」，按钮为「选择收款码图片…」。
+- 选图走 `fileImporter`（`UTType.png / .jpeg / .image`），用
+  `startAccessingSecurityScopedResource()` 读取沙盒外的授权 URL，
+  统一转成 PNG 后存到 `AppPaths.userData/alipay-qr.png`，只留在本机。
+- 二维码卡片**固定白底**，不跟随深浅色。扫码需要安静的白色留白区，
+  深色底会把识别率打下来。
+
+文案在 `L10n.swift`，中英双语。
+
+**为什么不是编译进 bundle 的图片**：现在还缺用户本人的收款码原图。
+做成运行时可选，好处是换码不用重新编译；把 PNG 给我之后也可以直接
+烤进 `Assets.xcassets` 当默认图，两件事不冲突。
+
+**验证**：
+
+- `xcodebuild -scheme MichaelClip -configuration Debug` 通过。
+- 真机窗口截图确认：侧栏出现「支持作者 / 打赏，仅存本机」；点进去
+  「支持 Michael Clip」标题、说明、200×200 卡片、按钮、底部说明都完整，
+  没有截断（这个窗口宽度是 700pt 下最窄的一档）。
+- 临时放了一张测试图到 `alipay-qr.png`，卡片按白底 200×200 正常渲染，
+  按钮自动切成「更换收款码…」；验证后已删除，当前是空态。
+
+---
+
+## 18. 最小化后立刻弹回（2026-11-17，已修复）
+
+**现象**：点黄色按钮把主窗缩到 Dock，窗口马上自己弹回来，缩放按钮等于失效。
+
+**根因**：窗口恢复机制只判断 `isVisible`，但**最小化的窗口 `isVisible` 同样是
+`false`**。代码里有三处「窗口不可见 → 拉回来」：
+
+1. `startWindowRestorePolling()`：每 0.8s 轮询，App 在前台且窗口不可见就
+   `showMain()`。这是主犯——点完黄色按钮 App 仍是前台，0.8s 后就把窗口拉回来。
+2. `applicationDidBecomeActive(_:)`：同样只判 `isVisible`。
+3. `showMain()` 的复用分支：`makeKeyAndOrderFront` 对收进 Dock 的窗口不会展开，
+   只会把它排到前面。
+
+实测确认（Swift 独立进程）：窗口最小化后 `isVisible=false`、
+`isMiniaturized=true`，两者必须一起看。
+
+**修复**（`macos/MichaelClip/MichaelClipApp.swift`）：
+
+- 轮询：`guard let w = self.mainWindow, !w.isVisible, !w.isMiniaturized`，
+  主动最小化的窗口不再被拉回。
+- `applicationDidBecomeActive`：恢复条件同样排除最小化。
+- `showMain()`：复用窗口时若处于最小化，先 `deminiaturize(nil)` 再
+  `makeKeyAndOrderFront`，这样从 Dock 图标回来窗口会真正展开。
+
+**关键取舍**：`applicationDidBecomeActive` 里最终保留 `!w.isVisible`（**包含**
+最小化状态），即「切回 App 时把最小化的窗口也带出来」。理由是先单独实测过：
+最小化本身**不会**触发 `applicationDidBecomeActive`（独立 Swift 进程验证，
+最小化前后计数都是 0），所以这个回调只会在用户主动切回前台时到达，
+正是期望的时机。若这里也排除最小化，切回 App 窗口不会回来。
+
+**验证（真机 AX 驱动）**：
+
+| 场景 | 结果 |
+| --- | --- |
+| 点黄色最小化，连续观察 4s | 40 次采样全是 `true`，不再弹回 |
+| 缩小时切到别的 App | 仍是最小化，没被误弹回 |
+| 再切回 MichaelClip | `minimized=false`，自动展开还原 |
+| 关掉窗口后从 Dock 重开 | 窗口数 0 → 1，正常恢复 |
+| 最小化状态下 cmd+O 开搜索窗 | 搜索窗正常出现 |
+| 同步服务 | `127.0.0.1:13129/sync/syncInfo` 正常应答 |
+
+注意 AX 的 `count of windows` 不计最小化窗口，所以「最小化 + 搜索窗」时
+窗口数是 1 而不是 2，这不是丢窗。
+
+**2026-11-18 复测**：桌面部署版（构建时间 2026-11-17 22:33）在真机上重跑。
+AX 按黄色最小化按钮后连续 20 次采样 `AXMinimized=true`，没有弹回；切走
+再切回，窗口自动还原；`/sync/syncInfo` 正常应答。结论与 §18 一致，
+用户如果仍遇到弹回，先确认运行的是桌面这份构建而不是旧实例。
+
+---
+
+## 19. 2026-11-22 交接快照
+
+**当前分支**：`main`，HEAD `f15332f`。
+
+**工作区状态**：33 个已跟踪文件修改，9 个未跟踪路径，尚未提交。核心内容分四组：
+
+1. macOS 窗口修复、剪贴板 flavour 优先级修复、设置页「支持作者」。
+2. Android 配对/地址刷新/系统剪贴板写入与键盘输入修复。
+3. watchOS 依托 iPhone 的 `WatchConnectivity` 中继与队列补齐。
+4. 双端 `KnownPeers` 自检脚本和交接文档。
+
+**关键未跟踪文件**：
+
+- `macos/MichaelCliOS/WatchRelay.swift`：iPhone 到 Apple Watch 的转发层。
+- `macos/MichaelClipWatch/Info.plist`：Watch target 配置。
+- `android/src/com/michaelqiu/clip/input/ClipboardKeyboardService.java`：Android IME 键盘服务。
+- `docs/selftest-knownpeers.swift`、`docs/selftest-knownpeers.java`：两端已知设备逻辑自检。
+
+**部署产物**：
+
+- macOS：`/Users/a1-6/Desktop/MichaelClip.app`，构建时间 2026-11-17 22:33。
+- Android：`/Users/a1-6/Desktop/MichaelClip-android.apk`。
+
+**已验证**：
+
+- Swift `KnownPeers` 自检：12/12 PASS。
+- Java `KnownPeers` 自检：13/13 PASS。
+- macOS 黄色最小化按钮：连续 20 次采样保持最小化，无弹回；切走再切回能还原。
+- 同步服务：`http://127.0.0.1:13129/sync/syncInfo` 正常应答。
+- 2026-11-22 复验：`xcodebuild -scheme MichaelClip -destination 'platform=macOS'` 构建成功。
+- 2026-11-22 复验：`android/build.sh` 离线构建成功，产物 `android/build/michaelclip.apk`。
+
+**仍未完成**：
+
+- 用户本人的支付宝收款码原图仍缺；App 内可在「设置 → 支持作者」选择图片，或提供 PNG 后烤入 `Assets.xcassets`。
+- 34+ 个改动尚未提交，用户未要求 commit，保持当前工作区。
+- 下一次真正交接/发布前，建议先做一次完整构建 + 真机双向回归，再统一提交。
+
+---
+
+## 20. 2026-11-30 仓库同步与 Windows 端复验
+
+**远端**：
+
+- GitHub 仓库：<https://github.com/cpufreestyle/MichaelClip>
+- Git remote：`origin https://github.com/cpufreestyle/MichaelClip.git`
+- 可见性：私有（private），需要 GitHub 登录或 token 才能访问。
+
+**同步内容**：把第 19 节记录的 33 个已跟踪文件修改和 9 个未跟踪路径合并为一个提交，
+包括 macOS 窗口修复、Android 配对/剪贴板修复、watchOS 中继、Windows 端现有实现、
+自检脚本和交接文档。构建产物与 `.NET` 的 `bin/`、`obj/` 已由 `.gitignore` 排除。
+
+**Windows 端复验（2026-11-30）**：
+
+- `windows/build.sh` 交叉编译成功，0 warning、0 error。
+- `ProtocolCompatibility`、`SyncServerTests`、`InteropTests`、`StartupTests`、
+  `KeyboardTests` 全部 PASS。
+- Mac → Windows 的文本同步链路已实现：Windows `SyncServer` 接收
+  `/sync/paste`，再调用 `ClipboardService.WriteToClipboard` 写入系统剪贴板。
+- 当前只支持文本；图片和文件尚未接入。WPF 界面、系统托盘、剪贴板 STA 和
+  `SetWindowsHookEx` 仍需在真实 Windows 机器上验收。
+
+**仍待处理**：支付宝收款码原图；真实 Windows 端到端配对和粘贴验收。

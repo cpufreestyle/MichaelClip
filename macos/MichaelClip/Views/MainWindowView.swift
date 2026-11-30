@@ -65,7 +65,8 @@ struct MainWindowContent: View {
             sideMenu
                 .frame(width: Layout.mainMenuSize.width)
                 .frame(maxHeight: .infinity)
-                .background(Color.menuBackground(scheme))
+                // The sidebar is the navigation layer, so it carries the glass.
+                .navigationGlass(Color.menuBackground(scheme), in: .rect)
             Divider().overlay(Color.outlineVariant(scheme))
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

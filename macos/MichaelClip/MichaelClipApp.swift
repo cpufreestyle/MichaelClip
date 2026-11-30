@@ -106,9 +106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 let isFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.michaelqiu.clip"
-                if isFront, self.mainWindow?.isVisible != true {
-                    self.showMain()
-                }
+                // isMiniaturized 必须单独排除：窗口被收进 Dock 后 isVisible 同样是
+                // false，只看 isVisible 会把它当成「窗口丢了」，每 0.8s 拉回来一次
+                // —— 表现就是点黄色按钮最小化后立刻弹回，按钮等于失效。
+                guard let w = self.mainWindow, !w.isVisible, !w.isMiniaturized else { return }
+                if isFront { self.showMain() }
             }
         }
     }
@@ -140,7 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// App 只会被激活而窗口永远不会出来 —— 表现就是「打不开」。
     func applicationDidBecomeActive(_ notification: Notification) {
         // 防级层：若此回调在某环境下能送达，也不会拖丢窗口恢复。
-        if mainWindow?.isVisible != true {
+        // 最小化本身不触发这个回调（已实测），所以在这里还原最小化的窗口
+        // 是安全的：只有用户主动把 App 切回前台（点 Dock 图标、cmd+tab）
+        // 才会走到这里，正是期望的行为。
+        if let w = mainWindow, !w.isVisible {
             showMain()
         }
     }
@@ -233,6 +238,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 若按 isVisible 判断就会走到下面的创建分支，造出第二个窗口而旧窗口仍然
         // 隐藏着 —— 用户看到的就是「双击图标打不开」。
         if let mainWindow, mainWindow.contentView != nil {
+            // 从 Dock 图标 / 重新打开进来时，最小化状态要一起还原；
+            // makeKeyAndOrderFront 对收进 Dock 的窗口只会把它排到前面，不会展开。
+            if mainWindow.isMiniaturized {
+                mainWindow.deminiaturize(nil)
+            }
             mainWindow.makeKeyAndOrderFront(nil)
             mainWindow.orderFrontRegardless()
             // 最小化/隐藏期间窗口可能停在副屏或屏外（多屏环境下 deminiaturize
@@ -252,6 +262,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.titleVisibility = .visible
         window.titlebarAppearsTransparent = false
         window.isMovableByWindowBackground = false
+        // The window stays opaque. Making it translucent also makes AppKit
+        // draw the titlebar transparent, and the title then disappears over
+        // whatever happens to be behind the window. Glass is confined to the
+        // views instead, where it samples the app's own surfaces.
         window.backgroundColor = NSColor(Color.menuBackground(ThemeStore.shared.isDark ? .dark : .light))
         window.contentView = NSHostingView(rootView: MainWindowContent())
         window.setFrame(centerFrame(size), display: false)

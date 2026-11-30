@@ -13,6 +13,10 @@ struct PairingRequestPayload: Encodable {
 struct TrustRequestPayload: Encodable {
     let pairingRequest: PairingRequestPayload
     let signature: Data
+    /// The peer keys the token it issues by this value, and it reads it from
+    /// the body. Sending it only as a header leaves the peer to fall back to
+     /// our public key, and the token we just received is then rejected.
+    let appInstanceId: String
 }
 
 struct KeyExchangePayload: Encodable {
@@ -38,7 +42,8 @@ final class PairingClient: ObservableObject {
 
     // MARK: /sync/trust, mirrors SyncClientApi.trust
 
-    func trust(host: String, port: Int, token: String, peerAppInstanceId: String = "") async throws {
+    func trust(host: String, port: Int, token: String, peerAppInstanceId: String = "",
+               peerDeviceId: String = "") async throws {
         // Validate the digits as typed: a code may start with zero, and
         // converting to Int first would drop that zero and make a valid
         // 6-digit code look 5 digits long.
@@ -66,7 +71,8 @@ final class PairingClient: ObservableObject {
         canonical.append(withUnsafeBytes(of: timestamp.littleEndian) { Data($0) })
 
         let signature = try identity.sign(canonical)
-        let payload = TrustRequestPayload(pairingRequest: pairing, signature: signature)
+        let payload = TrustRequestPayload(pairingRequest: pairing, signature: signature,
+                                         appInstanceId: DeviceIdentity.appInstanceId)
 
         let url = URL(string: "http://" + host + ":" + String(port) + "/sync/trust")!
         var request = URLRequest(url: url)
@@ -95,8 +101,14 @@ final class PairingClient: ObservableObject {
             // The app instance id has to be the peer's, not ours: the relay
             // excludes the origin by comparing it, and recording our own id
             // makes every forwarded paste come straight back to us.
+            // Key the row by the peer's device id when discovery supplied it.
+            // A row keyed by address cannot be matched again once the peer
+            // moves, which leaves every push aimed at a dead IP.
+            let rowId = peerDeviceId.isEmpty
+                ? (peerAppInstanceId.isEmpty ? host : peerAppInstanceId)
+                : peerDeviceId
             KnownPeers.record(KnownPeers.Peer(
-                deviceId: host,
+                deviceId: rowId,
                 deviceName: host,
                 host: host,
                 port: port,

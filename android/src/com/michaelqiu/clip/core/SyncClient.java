@@ -21,7 +21,21 @@ import java.nio.charset.StandardCharsets;
 public final class SyncClient {
     private static final String TAG = "SyncClient";
 
+    /**
+     * Outcome of the most recent push, drained by the UI. A silent 403 is
+     * indistinguishable from "nothing happened" on the receiving device, so
+     * the sender has to say so.
+     */
+    private static volatile String lastPushStatus = "";
+
     private SyncClient() {}
+
+    /** Reads and clears the pending status, so one toast per failed push. */
+    public static String consumePushStatus() {
+        String status = lastPushStatus;
+        lastPushStatus = "";
+        return status;
+    }
 
     /**
      * POST /sync/paste. Returns true when the peer answered 200.
@@ -80,6 +94,13 @@ public final class SyncClient {
 
             int code = conn.getResponseCode();
             Log.i(TAG, "push to " + host + ":" + port + " -> HTTP " + code);
+            if (code == 403) {
+                // The peer has no token for us: the pairing predates the token
+                // exchange, or its store was cleared. Only a re-pair fixes it.
+                lastPushStatus = "not-paired";
+            } else if (code != 200) {
+                lastPushStatus = "http-" + code;
+            }
             return code == 200;
         } catch (Exception e) {
             Log.w(TAG, "push failed", e);

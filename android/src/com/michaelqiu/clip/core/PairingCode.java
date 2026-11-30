@@ -77,7 +77,7 @@ public final class PairingCode {
             rotate();
             return new VerifyResult(false, "Pairing code expired");
         }
-        if (code.equals(submitted)) {
+        if (code.equals(normalize(submitted))) {
             failedAttempts = 0;
             return new VerifyResult(true, null);
         } else {
@@ -100,6 +100,28 @@ public final class PairingCode {
             trusted.add(deviceId);
             Log.i(TAG, "trusted " + deviceId);
         }
+    }
+
+    /**
+     * Six digits, zero padded. Peers send the code as a JSON number, which
+     * drops a leading zero, so a code like 050222 arrived as "50222" and
+     * never matched. Normalising here fixes every client at once.
+     */
+    static String normalize(String submitted) {
+        if (submitted == null) return "";
+        StringBuilder digits = new StringBuilder();
+        for (int i = 0; i < submitted.length(); i++) {
+            char c = submitted.charAt(i);
+            if (c >= '0' && c <= '9') digits.append(c);
+        }
+        if (digits.length() == 0) return "";
+        if (digits.length() >= CODE_LENGTH) {
+            return digits.substring(digits.length() - CODE_LENGTH);
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = digits.length(); i < CODE_LENGTH; i++) out.append('0');
+        out.append(digits);
+        return out.toString();
     }
 
     private static String generate() {

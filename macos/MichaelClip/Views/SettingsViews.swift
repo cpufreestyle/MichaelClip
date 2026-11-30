@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Settings screens, mirrors com.crosspaste.ui.settings.*
 // Uses NavigationSplitView so the sidebar/detail split behaves like a real
@@ -15,6 +16,7 @@ struct SettingsContentView: View {
         case network = "network"
         case shortcut = "shortcut"
         case extensionSection = "command"
+        case support = "support"
         var id: String { rawValue }
 
         var title: String {
@@ -25,6 +27,7 @@ struct SettingsContentView: View {
             case .network: return L10n.settingsNetwork
             case .shortcut: return L10n.settingsShortcut
             case .extensionSection: return L10n.settingsCli
+            case .support: return L10n.settingsSupport
             }
         }
 
@@ -36,6 +39,7 @@ struct SettingsContentView: View {
             case .network: return "network"
             case .shortcut: return "command"
             case .extensionSection: return "terminal"
+            case .support: return "cup.and.saucer"
             }
         }
 
@@ -47,6 +51,7 @@ struct SettingsContentView: View {
             case .network: return L10n.settingsNetworkDesc
             case .shortcut: return L10n.settingsShortcutDesc
             case .extensionSection: return L10n.settingsCliDesc
+            case .support: return L10n.settingsSupportDesc
             }
         }
     }
@@ -119,6 +124,7 @@ struct SettingsContentView: View {
         case .network: NetworkSettingsDetail(scheme: scheme)
         case .shortcut: ShortcutKeysDetail(scheme: scheme)
         case .extensionSection: CliToolDetail(scheme: scheme)
+        case .support: SupportDetail(scheme: scheme)
         }
     }
 }
@@ -533,6 +539,140 @@ struct CliToolDetail: View {
         try? FileManager.default.removeItem(at: Self.scriptURL)
         installed = false
         statusDetail = ""
+    }
+}
+
+// MARK: - Support
+
+/// A tip jar, deliberately dumb: one static image the user picks, stored in
+/// the app's own data folder. No payment SDK, no network call, nothing that
+/// resembles a purchase flow.
+struct SupportDetail: View {
+    let scheme: ColorScheme
+    @State private var qrImage: NSImage?
+    @State private var isImporting = false
+    @State private var importError: String?
+
+    /// NSImage sniffs the container, so the extension only has to be stable.
+    private static let fileName = "alipay-qr.png"
+
+    private var storedURL: URL {
+        AppPaths.userData.appendingPathComponent(Self.fileName)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Spacing.large) {
+                VStack(spacing: Spacing.tiny2X) {
+                    Text(L10n.supportTitle)
+                        .font(AppFont.settingsItemTitle(scheme))
+                        .foregroundStyle(Color.onSurface(scheme))
+                    Text(L10n.supportBody)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, Spacing.xLarge)
+
+                qrCard
+
+                Button(qrImage == nil ? L10n.supportChooseImage : L10n.supportReplaceImage) {
+                    isImporting = true
+                }
+                .buttonStyle(.bordered)
+
+                if let importError {
+                    Text(importError)
+                        .font(AppFont.propertyText(scheme))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Spacing.xLarge)
+                }
+
+                Text(L10n.supportHint)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Spacing.xLarge)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.xLarge)
+        }
+        .onAppear(perform: loadStored)
+        .fileImporter(isPresented: $isImporting,
+                      allowedContentTypes: [.png, .jpeg, .image],
+                      allowsMultipleSelection: false) { result in
+            handleImport(result)
+        }
+    }
+
+    @ViewBuilder
+    private var qrCard: some View {
+        if let qrImage {
+            Image(nsImage: qrImage)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 200, height: 200)
+                .padding(Spacing.medium)
+                // A scan needs a white quiet zone whatever the app theme is,
+                // so this card stays white in light and dark alike.
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous))
+        } else {
+            VStack(spacing: Spacing.tiny) {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 32, weight: .light))
+                Text(L10n.supportMissingTitle)
+                    .font(AppFont.settingsItemTitle(scheme))
+                Text(L10n.supportMissingBody)
+                    .font(AppFont.propertyText(scheme))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 200)
+            }
+            .foregroundStyle(Color.onSurfaceVariant(scheme))
+            .frame(width: 200, height: 200)
+            .overlay(
+                RoundedRectangle(cornerRadius: CornerRadius.medium, style: .continuous)
+                    .strokeBorder(Color.outlineVariant(scheme),
+                                  style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            )
+        }
+    }
+
+    private func loadStored() {
+        qrImage = NSImage(contentsOf: storedURL)
+    }
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let source = urls.first else { return }
+            // The panel hands back a security-scoped URL; reading it needs the
+            // explicit start/stop pair or the copy fails.
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: source)
+                guard let image = NSImage(data: data),
+                      let tiff = image.tiffRepresentation,
+                      let rep = NSBitmapImageRep(data: tiff),
+                      let png = rep.representation(using: .png, properties: [:]) else {
+                    importError = L10n.supportImportFailed
+                    return
+                }
+                AppPaths.ensureAllExist()
+                try png.write(to: storedURL, options: .atomic)
+                importError = nil
+                loadStored()
+            } catch {
+                importError = error.localizedDescription
+            }
+        case .failure(let error):
+            importError = error.localizedDescription
+        }
     }
 }
 

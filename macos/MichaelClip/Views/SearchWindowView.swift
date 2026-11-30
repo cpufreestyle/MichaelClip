@@ -72,7 +72,10 @@ struct SearchWindowContent: View {
         }
         .frame(minWidth: 640, minHeight: CGFloat(Layout.minSearchWindowHeight))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.searchBackground(scheme))
+        // A floating palette is navigation chrome, so it can be glass end to
+        // end. The row text keeps its own opaque foreground styling.
+        .navigationGlass(Color.searchBackground(scheme),
+                         in: RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)

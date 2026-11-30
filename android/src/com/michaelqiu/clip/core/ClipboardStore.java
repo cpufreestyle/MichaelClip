@@ -11,11 +11,15 @@ import android.content.Context;
 public final class ClipboardStore {
     private static ClipboardStore instance;
     private final ClipboardManager cm;
-    private int lastCount;
+    private final android.content.SharedPreferences prefs;
+    private String lastHash = "";
 
     private ClipboardStore(Context c) {
         cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-        lastCount = 0;
+        prefs = c.getSharedPreferences("clip_state", Context.MODE_PRIVATE);
+        // Persisted so a process restart can tell whether the clipboard
+        // changed while nobody was watching, and record it on startup.
+        lastHash = prefs.getString("last_hash", "");
     }
 
     public static synchronized ClipboardStore get(Context c) {
@@ -42,6 +46,7 @@ public final class ClipboardStore {
         CharSequence t = ci.getText();
         if (t == null) return null;
         String s = t.toString();
+        if (s.isEmpty()) return null;
         PasteItem item = new PasteItem(PasteItem.md5(s), s.getBytes().length);
         if (s.startsWith("http://") || s.startsWith("https://")) {
             item.url = s;
@@ -105,18 +110,39 @@ public final class ClipboardStore {
     }
 
     public void write(PasteData data) {
-        ClipData cd = ClipData.newPlainText("michaelclip", data.item.preview());
+        String text = clipboardText(data.item);
+        if (text == null) return;
+        ClipData cd = ClipData.newPlainText("michaelclip", text);
         cm.setPrimaryClip(cd);
+        // Mark what we just wrote as already seen. Without this the change
+        // poll would read it back, record it as a new local copy and push it
+        // straight back to the sender.
+        lastHash = PasteItem.md5(text);
+        prefs.edit().putString("last_hash", lastHash).apply();
     }
 
-    public boolean hasChanged() {
+    /**
+     * The text form of an item that can round-trip through the clipboard, or
+     * null when there is nothing to write (images and files need a content
+     * URI, which the receive path does not mint yet).
+     */
+    public static String clipboardText(PasteItem item) {
+        if (item == null) return null;
+        if (item.text != null) return item.text;
+        if (item.url != null) return item.url;
+        if (item.html != null) return item.html;
+        return null;
+    }
+
+    public synchronized boolean hasChanged() {
         // ClipboardManager has no change counter, so compare the content hash.
         PasteItem now = current();
         String h = now == null ? "" : now.hash;
         boolean changed = !h.equals(lastHash);
-        lastHash = h;
+        if (changed) {
+            lastHash = h;
+            prefs.edit().putString("last_hash", h).apply();
+        }
         return changed;
     }
-
-    private String lastHash = "";
 }

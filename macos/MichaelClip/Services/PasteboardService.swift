@@ -112,10 +112,18 @@ extension PasteItem {
     static let imageDirName = "images"
 
     static func from(pasteboard: NSPasteboard) -> PasteItem? {
-        // URL first (priority 1), then image, rtf, html, color, file, text
+        // Priority: image, URL, plain text, then the wrapper formats (html,
+        // rtf, file). A copy usually carries several flavours at once, and
+        // the first flavour that matches wins.
         //
         // Images come before text: a screenshot on the clipboard also carries
         // a file promise, and the image is what the user expects to sync.
+        //
+        // Plain text comes before HTML on purpose. Chat and mail clients put
+        // the readable message on the string flavour and a serialized wrapper
+        // (`<head><meta charset=…></head><pre style=…>`) on the HTML one, so
+        // preferring HTML turned an ordinary copy into an unreadable blob.
+        // HTML is only used when there is no plain-text alternative at all.
         if let img = Self.readImage(from: pasteboard) {
             if let item = persist(img) {
                 return item
@@ -124,6 +132,17 @@ extension PasteItem {
         if let s = pasteboard.string(forType: .URL), let u = URL(string: s) {
             return PasteItem(hash: PasteItem.hash(of: s), size: Int64(s.utf8.count),
                              extraInfo: [:], url: u.absoluteString)
+        }
+        if let s = pasteboard.string(forType: .string) {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let color = Self.parseColor(trimmed) {
+                return PasteItem(hash: PasteItem.hash(of: color), size: Int64(s.utf8.count),
+                                 extraInfo: [:], color: color)
+            }
+            if !trimmed.isEmpty {
+                return PasteItem(hash: PasteItem.hash(of: s), size: Int64(s.utf8.count),
+                                 extraInfo: [:], text: s)
+            }
         }
         if let htmlData = pasteboard.data(forType: .html), let s = String(data: htmlData, encoding: .utf8) {
             return PasteItem(hash: PasteItem.hash(of: s), size: Int64(s.utf8.count),
@@ -134,11 +153,6 @@ extension PasteItem {
                              extraInfo: [:], rtf: rtf.base64EncodedString())
         }
         if let s = pasteboard.string(forType: .string) {
-            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let color = Self.parseColor(trimmed) {
-                return PasteItem(hash: PasteItem.hash(of: color), size: Int64(s.utf8.count),
-                                 extraInfo: [:], color: color)
-            }
             return PasteItem(hash: PasteItem.hash(of: s), size: Int64(s.utf8.count),
                              extraInfo: [:], text: s)
         }

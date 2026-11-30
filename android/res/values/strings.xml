@@ -48,5 +48,23 @@
     <string name="version">版本</string>
     <string name="copyright">© 2026 Michaelqiu. All rights reserved.</string>
     <string name="tagline">跨设备剪贴板同步工具</string>
+    <string name="keyboard_name">MichaelClip 键盘</string>
+    <string name="keyboard_subtype">剪贴板</string>
+    <string name="keyboard_copied_to_clipboard">已放到剪贴板，请长按粘贴</string>
+    <string name="keyboard_latest_title">最新剪贴板</string>
+    <string name="keyboard_no_content">暂无剪贴板内容</string>
+    <string name="keyboard_empty_hint">剪贴板内容会显示在这里，点一下打开 MichaelClip。</string>
+    <string name="keyboard_recent_hint">最近的几条剪贴板内容，点一下即可复制。</string>
+    <string name="keyboard_tab_clipboard">剪贴板内容</string>
+    <string name="keyboard_tab_recent">最近项目</string>
+    <string name="keyboard_tab_favorites">收藏项目</string>
+    <string name="keyboard_favorites_hint">收藏的剪贴板内容会显示在这里，长按条目可收藏或取消。</string>
+    <string name="keyboard_prev">上一条</string>
+    <string name="keyboard_next">下一条</string>
+    <string name="keyboard_voice_search">语音搜索</string>
+    <string name="keyboard_voice_unavailable">语音搜索不可用</string>
+    <string name="keyboard_voice_failed">未识别到内容</string>
+    <string name="sync_not_paired">同步被拒绝：这台设备和对方已不再是配对状态，请到「设备」页重新配对</string>
+    <string name="sync_failed">同步失败，请检查两台设备是否在同一网络</string>
 </resources>
 

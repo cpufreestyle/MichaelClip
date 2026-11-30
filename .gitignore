@@ -21,3 +21,9 @@ local.properties
 # IDE
 .idea/
 *.iml
+
+# .NET build
+windows/**/bin/
+windows/**/obj/
+windows/**/*.user
+*.userprefs

@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_SDK:-$HOME/Library/Android/sdk}"
 BT="$SDK/build-tools/36.0.0"
 PLAT="$SDK/platforms/android-36/android.jar"
-JDK="/opt/homebrew/Cellar/openjdk/27"
+JDK="/opt/homebrew/opt/openjdk"
 
 # d8 and the other build tools shell out to java, so point JAVA_HOME at the
 # Homebrew JDK (the system stub has no runtime installed).

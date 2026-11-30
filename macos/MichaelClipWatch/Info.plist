@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MichaelClip 需要本地网络权限来发现并连接同一网络内的其他设备，同步剪贴板内容。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_crosspasteService._tcp</string>
+	</array>
+	<key>WKCompanionAppBundleIdentifier</key>
+	<string>com.michaelqiu.clip.ios</string>
+	<key>WKApplication</key>
+	<true/>
+	<key>WKRunsIndependentlyOfCompanionApp</key>
+	<false/>
+</dict>
+</plist>

@@ -16,12 +16,19 @@ final class PasteRelay {
         let origin = originId.isEmpty ? item.appInstanceId : originId
         Task { @MainActor in
             for peer in peers where peer.appInstanceId != origin {
-                try? await SyncClient.pushPaste(
-                    item,
-                    host: peer.host,
-                    port: peer.port,
-                    originId: origin
-                )
+                // A silent failure here is indistinguishable from "nothing
+                // happened" on the receiving device, so it is logged with the
+                // address and the reason.
+                do {
+                    try await SyncClient.pushPaste(
+                        item,
+                        host: peer.host,
+                        port: peer.port,
+                        originId: origin
+                    )
+                } catch {
+                    NSLog("MichaelClip: relay push to \(peer.host):\(peer.port) failed: \(error)")
+                }
             }
         }
     }

@@ -2,11 +2,34 @@
 
 ## 总览
 
-MichaelClip 是三端剪贴板同步工具：
+MichaelClip 是四端剪贴板同步工具：
 
 - **macOS**：AppKit + SwiftUI，NSWindow 主窗口 + 状态栏托盘 + 全局快捷键 + 原生菜单栏
 - **iOS**：SwiftUI，底部 Tab 布局，与 macOS 共享业务源码（MichaelClip/ 目录）
 - **Android**：纯 Java（无 Kotlin、无 Gradle），Activity + 前台服务
+- **Windows**：.NET 8 + WPF，侧边栏导航 + 四屏；同步层不引用 WPF，可在 macOS 上交叉编译测试
+
+## Windows 端模块
+
+| 模块 | 职责 |
+|------|------|
+| Models/SyncProtocol | wire DTO（SyncInfo/SyncAppInfo/…）、`PickBestHost`、TXT 分块 |
+| Models/PasteModels | PasteData/PasteItem/PasteType，JSON 字段名即 wire 契约 |
+| Sync/SyncServer | HttpListener，9 条路由，token 门禁，端口回退 13129→13134 |
+| Sync/PairingClient | /sync/trust，appInstanceId 同时进 body 和 header |
+| Sync/PairingCode | 6 位码，300s 轮换，5 次错锁 30s |
+| Sync/PeerTokens | 每配对随机 token，常量时间比较 |
+| Sync/KnownPeers | 已配对设备地址，按 deviceId 作键，支持地址自愈 |
+| Sync/PasteRelay | 单跳 fan-out，排除 origin |
+| Sync/MdnsBrowser | 自研 mDNS PTR 查询 + HTTP 取 SyncInfo（不用 PTR 里的 TXT） |
+| Sync/KeyboardKeys | JNativeHook 编码键表 + Win32→JNH 翻译表 |
+| Sync/ShortcutKeys | 十个快捷键动作、默认值、持久化、标签 |
+| Sync/BroadcastDiscovery | UDP 广播兜底，与 Android/macOS 同协议 |
+| Services/ClipboardService | STA 线程轮询 NSPasteboard 对应物 |
+| Services/GlobalKeyboardListener | WH_KEYBOARD_LL 全局钩子、粘贴抑制、编辑模式 |
+| Services/ShortcutActions | 每个快捷键动作的处理器 |
+| Theme | Dark/Light.xaml 资源字典 + ThemeManager |
+| Views | MainWindow 代码后置，四个屏幕
 
 ## macOS 端模块
 
@@ -44,9 +67,14 @@ MichaelClip 是三端剪贴板同步工具：
 | IOSPasteboardService | UIPasteboard 轮询（md5 去重 + 自身写入标记） |
 ## 平台差异
 
+- Windows 的 mDNS 与别端不同：PTR 答案只给实例名，完整 SyncInfo 走 HTTP 取
+  （macOS 的 NWListener 会把 additional 段压缩指针指进 rdata，无法按名字解析）
 - macOS 通过 Bonjour（NetService 广播 + NWBrowser 浏览）自动发现设备
 - Android 用固定端口 13129 + 前台服务，需 FOREGROUND_SERVICE_DATA_SYNC 权限
 - iOS 只做客户端，不跑 sync server；Info.plist 必须声明 NSBonjourServices
   才能浏览 Bonjour，否则 browser 以 -65555 NoAuth 静默失败
-- macOS 剪贴板用 NSPasteboard.changeCount，iOS 用轮询 md5
+- macOS 剪贴板用 NSPasteboard.changeCount，iOS 用轮询 md5，
+  Windows 用 STA 线程轮询（剪贴板是 STA 资源，必须在 UI 线程读）
+- 端口回退：macOS 能让 OS 指临时端口，Windows 的 HttpListener 不接受
+  前缀写 0，所以是固定列表
 

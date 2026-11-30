@@ -48,11 +48,13 @@ public final class PasteStore {
      * copies of the same content.
      */
     public synchronized void add(PasteData data) {
-        if (!items.isEmpty()) {
-            PasteData first = items.get(0);
-            if (first.hash != null && first.hash.equals(data.hash)
-                    && Math.abs(first.createTime - data.createTime) < 2000) {
-                return;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).hash != null && items.get(i).hash.equals(data.hash)) {
+                if (i == 0 && Math.abs(items.get(0).createTime - data.createTime) < 2000) {
+                    return;
+                }
+                items.remove(i);
+                break;
             }
         }
         items.add(0, data);
@@ -69,34 +71,56 @@ public final class PasteStore {
         }
     }
 
-    private void save() {
-        try {
-            JSONArray arr = new JSONArray();
-            for (PasteData d : items) {
-                arr.put(encode(d));
+    /** Persists a mutation of an already-stored entry (favorite toggle etc). */
+    public synchronized void update(PasteData data) {
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).id == data.id) {
+                items.set(i, data);
+                save();
+                return;
             }
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(file);
-            fos.write(arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            fos.close();
-        } catch (Exception e) {
-            Log.w(TAG, "save failed", e);
         }
+    }
+
+    private void save() {
+        final List<PasteData> copy = new ArrayList<PasteData>(items);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONArray arr = new JSONArray();
+                    for (PasteData d : copy) {
+                        arr.put(encode(d));
+                    }
+                    File tmp = new File(file.getParentFile(), FILE + ".tmp");
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp);
+                    fos.write(arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    fos.flush();
+                    fos.close();
+                    if (!tmp.renameTo(file)) {
+                        if (file.delete()) {
+                            tmp.renameTo(file);
+                        }
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "save failed", e);
+                }
+            }
+        }).start();
     }
 
     private void load() {
         if (!file.exists()) return;
         try {
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
             java.io.FileInputStream fis = new java.io.FileInputStream(file);
-            byte[] buf = new byte[fis.available()];
-            int read = 0;
-            while (read < buf.length) {
-                int n = fis.read(buf, read, buf.length - read);
-                if (n < 0) break;
-                read += n;
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                baos.write(buf, 0, n);
             }
             fis.close();
-            JSONArray arr = new JSONArray(new String(buf, 0, read,
-                    java.nio.charset.StandardCharsets.UTF_8));
+            JSONArray arr = new JSONArray(baos.toString("UTF-8"));
             for (int i = 0; i < arr.length(); i++) {
                 PasteData d = decode(arr.getJSONObject(i));
                 if (d != null) items.add(d);

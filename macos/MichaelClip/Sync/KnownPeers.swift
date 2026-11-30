@@ -7,11 +7,17 @@ import Foundation
 // path; this is only a fallback and a place to retry.
 enum KnownPeers {
     struct Peer: Codable, Equatable {
-        let deviceId: String
+        /// Stable identity of the peer. Mutable because pairings made before
+        /// identity was recorded keyed the row by its address, and the first
+        /// push from that peer carries the real id to replace it with.
+        var deviceId: String
         let deviceName: String
         var host: String
         var port: Int
-        let appInstanceId: String
+        /// The peer's own app instance id. Mutable because pairings recorded
+        /// before the relay fix stored our own id here; a push carries the
+        /// peer's real one, so the record repairs itself on first use.
+        var appInstanceId: String
         /// Token the peer issued us when we paired with it. Empty for legacy
         /// entries recorded before peer tokens existed; those peers must
         /// re-pair before we can push to them again.
@@ -45,15 +51,54 @@ enum KnownPeers {
         }
     }
 
+    /// Corrects the app instance id stored for a peer found at host:port.
+    /// Pairings recorded before the relay fix stored our own id there, which
+    /// made the origin exclusion never match. A push carries the peer's real
+    /// id, so the record repairs itself the first time it is used.
+    static func adoptPeerAppInstanceId(host: String, port: Int, appInstanceId: String) {
+        guard !appInstanceId.isEmpty,
+              let idx = all.firstIndex(where: {
+                  // The id in the payload is the peer's own, so it identifies
+                  // the row directly. The address is the fallback for rows
+                  // recorded before any identity was stored, which only match
+                  // while the peer has not moved.
+                  $0.deviceId == appInstanceId
+                      || $0.appInstanceId == appInstanceId
+                      || ($0.host == host && $0.port == port)
+              })
+        else { return }
+        var list = all
+        list[idx].appInstanceId = appInstanceId
+        // Re-key a legacy row from its address to the peer's identity, so
+        // later address updates and origin exclusion both match.
+        if list[idx].deviceId != appInstanceId {
+            list[idx].deviceId = appInstanceId
+        }
+        // The push also proves where the peer is now.
+        if list[idx].host != host || list[idx].port != port {
+            list[idx].host = host
+            list[idx].port = port
+        }
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+        NSLog("MichaelClip: peer at \(host):\(port) identified as \(appInstanceId)")
+    }
+
     /// Updates just the address of an existing entry, keeping the rest intact.
     static func updateAddress(deviceId: String, host: String, port: Int) {
-        guard let idx = all.firstIndex(where: { $0.deviceId == deviceId }) else { return }
+        // Match by device id, and fall back to app instance id: pairings made
+        // before identity was recorded keyed the row by its address.
+        guard let idx = all.firstIndex(where: {
+            $0.deviceId == deviceId || $0.appInstanceId == deviceId
+        }) else { return }
         var list = all
         list[idx].host = host
         list[idx].port = port
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }
+        NSLog("MichaelClip: peer \(deviceId) moved to \(host):\(port)")
     }
 
     static func forget(deviceId: String) {

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import WatchConnectivity
 
 // MARK: - Watch-side sync server
 // Lightweight variant of the desktop SyncServer: same routes and wire format
@@ -21,6 +22,23 @@ final class WatchSyncService: ObservableObject {
     private init() {}
 
     private var triedFallback = false
+
+    /// Diagnostics go to a file because watchOS console output does not
+    /// reach devicectl reliably; the file is pulled with `devicectl
+    /// device copy from` when discovery misbehaves.
+    private func diag(_ message: String) {
+        let url = AppPaths.logs.appendingPathComponent("sync-diag.log")
+        let line = "\(Date()) \(message)\n"
+        if let data = line.data(using: .utf8) {
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url)
+            }
+        }
+    }
 
     func start() {
         // Idempotent: scenePhase calls this on every activation, but a live
@@ -49,17 +67,21 @@ final class WatchSyncService: ObservableObject {
                     switch state {
                     case .ready:
                         let actual = Int(listener.port?.rawValue ?? 0)
+                        self?.diag("ready port=\(actual) name=\(DeviceIdentity.deviceName)")
                         self?.port = actual
                         self?.isRunning = true
                         self?.lastError = nil
                         self?.updateTXT(listener: listener, port: actual)
                     case .failed(let error):
+                        self?.diag("failed port=\(port) error=\(error.localizedDescription)")
                         self?.isRunning = false
                         self?.lastError = error.localizedDescription
                         if port != 0, self?.triedFallback == false {
                             self?.triedFallback = true
                             self?.startListener(port: 0)
                         }
+                    case .waiting(let error):
+                        self?.diag("waiting port=\(port) error=\(error.localizedDescription)")
                     default:
                         break
                     }
@@ -81,7 +103,9 @@ final class WatchSyncService: ObservableObject {
 
             listener.start(queue: .global())
             syncListener = listener
+            diag("start requested port=\(port)")
         } catch {
+            diag("bind threw port=\(port) error=\(error.localizedDescription)")
             if port != 0, !triedFallback {
                 triedFallback = true
                 startListener(port: 0)
@@ -245,10 +269,57 @@ final class WatchSyncService: ObservableObject {
 // MARK: - Incoming pastes on the watch
 
 @MainActor
-final class WatchPasteInbox: ObservableObject {
+final class WatchPasteInbox: NSObject, ObservableObject {
     static let shared = WatchPasteInbox()
 
     @Published var received: [PasteData] = []
+
+    private var wcSession: WCSession?
+    private var wcStarted = false
+
+    nonisolated static func diag(_ message: String) {
+        let url = AppPaths.logs.appendingPathComponent("watch-inbox.log")
+        let line = "\(Date()) \(message)\n"
+        if let data = line.data(using: .utf8) {
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url)
+            }
+        }
+    }
+
+    private override init() {
+        super.init()
+    }
+
+    /// The watch's own LAN listener is unreachable from other devices (the
+    /// phone proxies its traffic), so WatchConnectivity is the transport:
+    /// the phone pushes pastes in, and anything picked on the watch goes back
+    /// to the phone, which fans it out over the normal sync protocol.
+    func startWatchConnectivity() {
+        Self.diag("startWatchConnectivity: activating")
+        guard WCSession.isSupported(), !wcStarted else { return }
+        wcStarted = true
+        let session = WCSession.default
+        session.delegate = self
+        session.activate()
+        wcSession = session
+    }
+
+    /// Sends a paste chosen on the watch to the phone.
+    func send(_ item: PasteData) {
+        Self.diag("send: sending item id=\(item.id) text=\(item.pasteAppearItem.text ?? "")")
+        guard let session = wcSession,
+              session.activationState == .activated else { return }
+        let payload = PasteInboxCodec.encode(item)
+        session.transferUserInfo(payload)
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        }
+    }
 
     func accept(_ json: [String: Any], originId: String = "") {
         guard let hash = json["hash"] as? String else { return }
@@ -268,22 +339,24 @@ final class WatchPasteInbox: ObservableObject {
             html: html,
             color: color
         )
+        let searchContent = (json["pasteSearchContent"] as? String) ?? text ?? url ?? html ?? ""
         let data = PasteData(
             id: (json["id"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000),
             appInstanceId: (json["appInstanceId"] as? String) ?? "",
             favorite: (json["favorite"] as? Bool) ?? false,
             pasteAppearItem: item,
             pasteType: type,
-            source: (json["source"] as? String) ?? "",
+            source: (json["source"] as? String) ?? "iPhone",
             size: (json["size"] as? Int64) ?? 0,
             hash: hash,
             createTime: (json["createTime"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000),
-            pasteSearchContent: json["pasteSearchContent"] as? String,
+            pasteSearchContent: searchContent,
             pasteState: 1,
             remote: true
         )
         received.insert(data, at: 0)
         PasteStore.shared.add(data)
+        Self.diag("accept: stored item id=\(data.id) text=\(text ?? "") total=\(PasteStore.shared.items.count)")
     }
 
     func pullListJSON() -> Data? {
@@ -302,5 +375,66 @@ final class WatchPasteInbox: ObservableObject {
             ]
         }
         return try? JSONSerialization.data(withJSONObject: payload)
+    }
+}
+
+// MARK: - WatchConnectivity wire shape, shared with the phone
+
+enum PasteInboxCodec {
+    static func encode(_ item: PasteData) -> [String: Any] {
+        var payload: [String: Any] = [
+            "id": item.id,
+            "appInstanceId": item.appInstanceId,
+            "favorite": item.favorite,
+            "pasteType": item.pasteType.rawValue,
+            "source": item.source,
+            "size": item.size,
+            "hash": item.hash,
+            "createTime": item.createTime,
+            "remote": true,
+            "pasteSearchContent": item.pasteSearchContent ?? item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? "",
+        ]
+        let appear = item.pasteAppearItem
+        if let text = appear.text { payload["text"] = text }
+        if let url = appear.url { payload["url"] = url }
+        if let html = appear.html { payload["html"] = html }
+        if let color = appear.color { payload["color"] = color }
+        return payload
+    }
+}
+
+extension WatchPasteInbox: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession,
+                             activationDidCompleteWith state: WCSessionActivationState,
+                             error: Error?) {
+        let errStr = error?.localizedDescription ?? "none"
+        WatchPasteInbox.diag("activationDidCompleteWith: state=\(state.rawValue) err=\(errStr) reachable=\(session.isReachable)")
+        let context = session.receivedApplicationContext
+        if !context.isEmpty {
+            WatchPasteInbox.diag("replaying receivedApplicationContext keys: \(context.keys)")
+            Task { @MainActor in WatchPasteInbox.shared.accept(context) }
+        }
+    }
+
+    nonisolated func session(_ session: WCSession,
+                             didReceiveMessage message: [String: Any]) {
+        WatchPasteInbox.diag("didReceiveMessage keys: \(message.keys)")
+        Task { @MainActor in WatchPasteInbox.shared.accept(message) }
+    }
+
+    nonisolated func session(_ session: WCSession,
+                             didReceiveApplicationContext applicationContext: [String: Any]) {
+        WatchPasteInbox.diag("didReceiveApplicationContext keys: \(applicationContext.keys)")
+        Task { @MainActor in WatchPasteInbox.shared.accept(applicationContext) }
+    }
+
+    nonisolated func session(_ session: WCSession,
+                             didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        WatchPasteInbox.diag("didReceiveUserInfo keys: \(userInfo.keys)")
+        Task { @MainActor in WatchPasteInbox.shared.accept(userInfo) }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        WatchPasteInbox.diag("sessionReachabilityDidChange: reachable=\(session.isReachable)")
     }
 }

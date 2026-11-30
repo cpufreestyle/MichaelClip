@@ -273,6 +273,11 @@ private extension BonjourService {
                     // Take the address the peer reported about itself; the
                     // connection's remote endpoint is an ephemeral port.
                     let host = info.endpointInfo.pickBestHost() ?? name
+                    // A peer that moved (laptop reconnecting to another
+                    // network) keeps its device id, so refresh the remembered
+                    // row instead of leaving pushes pointed at a dead IP.
+                    KnownPeers.updateAddress(deviceId: info.endpointInfo.deviceId,
+                                             host: host, port: Int(info.endpointInfo.port))
                     let device = DiscoveredDevice(endpoint: info, resolvedHost: host, resolvedPort: Int(info.endpointInfo.port))
                     if let idx = self.discovered.firstIndex(where: { $0.id == device.id }) {
                         self.discovered[idx] = device

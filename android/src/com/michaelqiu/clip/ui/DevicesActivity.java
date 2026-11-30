@@ -146,25 +146,46 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
             @Override
             public void run() {
                 final String result = PairingClient.get().trust(host, port, token);
-                // Remember the address so this peer stays reachable when
-                // discovery is not. /sync/trust answers "ok" only, so the peer's
-                // own deviceId is unknown here; its address is what we keep.
-                if (result != null && result.contains("ok")) {
-                    String peerToken = "";
+                // A null result is a transport failure; an "error:" prefix is a
+                // rejection from the peer. Anything else is the success body.
+                final boolean paired = result != null && !result.startsWith("error:");
+                final String[] tokenHolder = { "" };
+                if (paired) {
                     try {
-                        peerToken = new org.json.JSONObject(result).optString("token", "");
+                        tokenHolder[0] =
+                                new org.json.JSONObject(result).optString("token", "");
                     } catch (Exception ignored) {}
+                }
+                if (paired) {
                     // The app instance id is what the relay compares against,
                     // so a device keyed by address alone would never be
                     // excluded as the origin of its own paste.
                     String peerAppId = selected.appInstanceId == null ? "" : selected.appInstanceId;
-                    KnownPeers.record(DevicesActivity.this, host, host, port, peerAppId, peerToken);
+                    // Key the row by the peer's device id. The broadcast
+                    // fallback reports the device name as its id, which is
+                    // not stable, so fall back to the app instance id and only
+                    // then to the address. A row keyed by address cannot be
+                    // matched again once the peer moves.
+                    String rowId = peerAppId;
+                    String discoveredId = selected.deviceId;
+                    if (discoveredId != null && !discoveredId.isEmpty()
+                            && !discoveredId.equals(host)
+                            && !discoveredId.equals(selected.deviceName)) {
+                        rowId = discoveredId;
+                    }
+                    if (rowId == null || rowId.isEmpty()) rowId = host;
+                    KnownPeers.record(DevicesActivity.this, rowId, host, port,
+                            peerAppId, tokenHolder[0]);
                 }
                 main.post(new Runnable() {
                     @Override
                     public void run() {
                         Toast.makeText(DevicesActivity.this,
-                                result == null ? "pair failed" : result,
+                                result == null ? "pair failed"
+                                        : result.startsWith("error:") ? result.substring(6)
+                                        : tokenHolder[0].isEmpty()
+                                                ? "paired, but no token"
+                                        : "paired",
                                 Toast.LENGTH_LONG).show();
                     }
                 });
@@ -242,7 +263,21 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
     @Override
     public void onDevicesChanged(final List<BonjourDiscovery.DiscoveredDevice> list) {
         discoveredCache = list;
+        refreshAddresses(list);
         refreshDeviceList();
+    }
+
+    /**
+     * Keeps remembered rows pointed at the address a peer is actually using
+     * now. A laptop that changes IP keeps its device id, and without this the
+     * stored row keeps failing to connect until the user re-pairs.
+     */
+    private void refreshAddresses(List<BonjourDiscovery.DiscoveredDevice> list) {
+        if (list == null || list.isEmpty()) return;
+        for (BonjourDiscovery.DiscoveredDevice d : list) {
+            if (d.deviceId == null || d.deviceId.isEmpty()) continue;
+            KnownPeers.updateAddress(this, d.deviceId, d.host, d.port);
+        }
     }
 
     private void refreshDeviceList() {

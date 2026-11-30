@@ -34,6 +34,7 @@ import com.michaelqiu.clip.core.PasteData;
 import com.michaelqiu.clip.core.PasteItem;
 import com.michaelqiu.clip.core.PasteStore;
 import com.michaelqiu.clip.core.PasteType;
+import com.michaelqiu.clip.core.SyncClient;
 import com.michaelqiu.clip.core.SyncServer;
 
 import java.text.DateFormat;
@@ -78,6 +79,17 @@ public final class MainActivity extends Activity {
                         PasteStore.get(MainActivity.this).add(fresh);
                         // Auto-sync: a fresh local copy goes to every paired device.
                         PasteRelay.get().forward(MainActivity.this, fresh, DeviceIdentity.appInstanceId());
+                        // Surface a rejected push. The peer answers 403 when it
+                        // holds no token for us, and without this the copy just
+                        // silently never arrives on the other side.
+                        String status = SyncClient.consumePushStatus();
+                        if ("not-paired".equals(status)) {
+                            Toast.makeText(MainActivity.this, R.string.sync_not_paired,
+                                    Toast.LENGTH_LONG).show();
+                        } else if (status != null && !status.isEmpty()) {
+                            Toast.makeText(MainActivity.this, R.string.sync_failed,
+                                    Toast.LENGTH_LONG).show();
+                        }
                         reloadFromStore();
                         applyFilter();
                     }

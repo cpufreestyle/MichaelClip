@@ -120,6 +120,25 @@ enum L10n {
     static var settingsShortcutDesc: String { tr("Global shortcuts", "全局快捷键") }
     static var settingsCli: String { tr("Command Line Tool", "命令行工具") }
     static var settingsCliDesc: String { tr("CLI installation", "命令行工具安装") }
+    static var settingsSupport: String { tr("Support the Author", "支持作者") }
+    static var settingsSupportDesc: String { tr("Tip jar, stays local", "打赏，仅存本机") }
+    static var supportTitle: String { tr("Support MichaelClip", "支持 MichaelClip") }
+    static var supportBody: String {
+        tr("MichaelClip is built and maintained by one person. If it saves you time, a tip is appreciated.",
+           "MichaelClip 由一个人独立开发和维护。如果它帮你省下了时间，欢迎请我喝杯咖啡。")
+    }
+    static var supportChooseImage: String { tr("Choose QR Code…", "选择收款码图片…") }
+    static var supportReplaceImage: String { tr("Replace…", "更换收款码…") }
+    static var supportHint: String {
+        tr("A static image kept on this Mac. Nothing is uploaded and no payment SDK is bundled.",
+           "静态图片，只保存在这台 Mac 上。不上传任何内容，也没有接入支付 SDK。")
+    }
+    static var supportMissingTitle: String { tr("No QR code yet", "还没有收款码") }
+    static var supportMissingBody: String {
+        tr("Pick a PNG or JPEG of your own Alipay receive-code.",
+           "选一张你自己的支付宝收款码图片（PNG 或 JPEG）。")
+    }
+    static var supportImportFailed: String { tr("Could not read that image", "这张图片读不出来") }
     static var theme: String { tr("Theme", "主题") }
     static var language: String { tr("Language", "语言") }
     static var searchWindowHeight: String { tr("Search Window Height", "搜索窗口高度") }

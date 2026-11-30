@@ -84,6 +84,11 @@ public final class PairingClient {
             body.put("pairingRequest", pairing);
             body.put("signature",
                     android.util.Base64.encodeToString(signature, android.util.Base64.NO_WRAP));
+            // The peer reads the client's app instance id from the body, not
+            // from a header: it keys the issued token by this value, and a
+            // header-only client gets keyed by its public key instead, so the
+            // token it just received is then rejected on every /sync/paste.
+            body.put("appInstanceId", DeviceIdentity.appInstanceId());
 
             byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
             URL url = new URL("http://" + host + ":" + port + "/sync/trust");
@@ -93,7 +98,6 @@ public final class PairingClient {
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setRequestProperty("Content-Type", "application/json");
-            // The peer rejects unknown clients with NOT_FOUND_APP_INSTANCE_ID.
             conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
             conn.setFixedLengthStreamingMode(payload.length);
             OutputStream os = conn.getOutputStream();
@@ -110,7 +114,16 @@ public final class PairingClient {
             is.close();
             String resp = new String(out.toByteArray(), StandardCharsets.UTF_8);
             Log.i(TAG, "trust HTTP " + code + " " + resp);
-            return code == 200 ? "ok" : resp;
+            // Return the raw body on success: it carries the one-time token
+            // the peer keys /sync/paste by, and the caller must store it.
+            // Returning a literal "ok" here dropped the token, so every later
+            // push from this device was rejected with 403 "not paired".
+            // Failures are tagged so the caller can tell them apart without
+            // parsing the body.
+            if (code >= 200 && code < 300) {
+                return resp;
+            }
+            return "error:" + resp;
         } catch (Exception e) {
             Log.w(TAG, "trust failed", e);
             return null;

@@ -8,6 +8,9 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
+
+import java.util.List;
 
 /**
  * Foreground service that owns the sync server and mDNS advertisement, so both
@@ -18,6 +21,15 @@ import android.os.IBinder;
 public final class SyncService extends Service {
     private static final String CHANNEL = "michaelclip.sync";
     private static final int NOTIFICATION_ID = 1001;
+
+    /**
+     * Keeps remembered peers pointed at the address they are using right now.
+     * Address refresh used to run only while the devices screen was open, so a
+     * Mac that changed IP left the stored row stale and every push failed with
+     * a connection error until the user re-paired. The service outlives the
+     * Activity, so it owns this instead.
+     */
+    private BonjourDiscovery addressRefresh;
 
     @Override
     public void onCreate() {
@@ -34,6 +46,29 @@ public final class SyncService extends Service {
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
             startForeground(NOTIFICATION_ID, n);
+        }
+        startAddressRefresh();
+    }
+
+    private void startAddressRefresh() {
+        if (addressRefresh != null) return;
+        addressRefresh = new BonjourDiscovery(this, new BonjourDiscovery.Listener() {
+            @Override
+            public void onDevicesChanged(
+                    List<BonjourDiscovery.DiscoveredDevice> list) {
+                for (BonjourDiscovery.DiscoveredDevice d : list) {
+                    if (d.deviceId == null || d.deviceId.isEmpty()) continue;
+                    // No-op when the row already points here, so the periodic
+                    // re-announce does not rewrite preferences.
+                    KnownPeers.updateAddress(SyncService.this, d.deviceId,
+                            d.host, d.port);
+                }
+            }
+        });
+        try {
+            addressRefresh.start();
+        } catch (Exception e) {
+            Log.w("SyncService", "address refresh unavailable", e);
         }
     }
 
@@ -57,5 +92,14 @@ public final class SyncService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (addressRefresh != null) {
+            addressRefresh.stop();
+            addressRefresh = null;
+        }
+        super.onDestroy();
     }
 }

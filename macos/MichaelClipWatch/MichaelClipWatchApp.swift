@@ -21,6 +21,7 @@ struct MichaelClipWatchApp: App {
                 .onAppear {
                     AppPaths.ensureAllExist()
                     sync.start()
+                    WatchPasteInbox.shared.startWatchConnectivity()
                 }
                 .onChange(of: scenePhase) { phase in
                     // Suspension can silently kill the listener; make sure the
@@ -70,6 +71,7 @@ struct WatchRootView: View {
 struct WatchPasteboardView: View {
     let scheme: ColorScheme
     @StateObject private var store = PasteStore.shared
+    @State private var sentItemId: Int64?
 
     var body: some View {
         List {
@@ -79,14 +81,32 @@ struct WatchPasteboardView: View {
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
             } else {
                 ForEach(store.items) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.pasteSearchContent ?? "")
-                            .font(AppFont.detailPasteText(scheme))
-                            .lineLimit(2)
-                        Text(item.source)
-                            .font(AppFont.sidePasteTime(scheme))
-                            .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    Button {
+                        WatchPasteInbox.shared.send(item)
+                        sentItemId = item.id
+                        WKInterfaceDevice.current().play(.click)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            if sentItemId == item.id { sentItemId = nil }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.pasteSearchContent ?? item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? item.type.displayName)
+                                .font(AppFont.detailPasteText(scheme))
+                                .lineLimit(2)
+                            HStack {
+                                Text(item.source.isEmpty ? "MichaelClip" : item.source)
+                                    .font(AppFont.sidePasteTime(scheme))
+                                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                                if sentItemId == item.id {
+                                    Spacer()
+                                    Text(L10n.sent)
+                                        .font(AppFont.sidePasteTime(scheme))
+                                        .foregroundStyle(Color.primary(scheme))
+                                }
+                            }
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -219,10 +239,13 @@ struct WatchDeviceDetailView: View {
         Task {
             do {
                 try await pairing.trust(host: host, port: port, token: code,
-                                     peerAppInstanceId: device.endpoint.appInfo.appInstanceId)
+                                     peerAppInstanceId: device.endpoint.appInfo.appInstanceId,
+                                     peerDeviceId: device.endpoint.endpointInfo.deviceId)
+                // peerDeviceId keys the row stably: an address-keyed row
+                // cannot be re-matched once the peer moves.
                 result = L10n.paired
                 KnownPeers.record(KnownPeers.Peer(
-                    deviceId: host,
+                    deviceId: device.endpoint.endpointInfo.deviceId,
                     deviceName: device.endpoint.endpointInfo.deviceName,
                     host: host,
                     port: port,

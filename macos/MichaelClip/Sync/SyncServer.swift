@@ -198,7 +198,8 @@ final class SyncServer: ObservableObject {
             return ("200 OK", Data())
 
         case ("POST", "/sync/trust"):
-            return handleTrust(body: body, clientAppInstanceId: clientAppInstanceId)
+            return handleTrust(body: body, clientAppInstanceId: clientAppInstanceId,
+                               peerHost: peerHost)
 
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
@@ -220,7 +221,8 @@ final class SyncServer: ObservableObject {
     }
     /// POST /sync/trust. Validates the pairing code the peer read off this
     /// device's screen, then records the peer as trusted.
-    private func handleTrust(body: String, clientAppInstanceId: String = "") -> (String, Data) {
+    private func handleTrust(body: String, clientAppInstanceId: String = "",
+                             peerHost: String = "") -> (String, Data) {
         guard
             let data = body.data(using: .utf8),
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -249,6 +251,15 @@ final class SyncServer: ObservableObject {
         }
         PairingCode.shared.grant(peerId)
         NSLog("MichaelClip: trust granted to \(peerId)")
+        // Record the peer so this device can push back. When a phone pairs by
+        // submitting our code, this is the only row that gets created, and
+        // without it PasteRelay has no target: a copy made here never reaches
+        // the phone even though the phone can still send to us.
+        if !peerHost.isEmpty {
+            KnownPeers.record(KnownPeers.Peer(deviceId: peerId,
+                                              deviceName: peerId, host: peerHost, port: 13129,
+                                              appInstanceId: peerId, peerToken: nil))
+        }
         // Hand the peer a token it must present on every later /sync/paste
         // and /pull/paste call; that is what actually gates the sync data.
         let token = PeerTokens.issue(for: peerId)
@@ -563,6 +574,25 @@ final class PasteInbox: ObservableObject {
         let url = json["url"] as? String ?? (json["pasteData"] as? [String: Any])?["url"] as? String
         let html = json["html"] as? String ?? (json["pasteData"] as? [String: Any])?["html"] as? String
         let color = json["color"] as? String ?? (json["pasteData"] as? [String: Any])?["color"] as? String
+        var rels = json["relativePathList"] as? [String] ?? (json["pasteData"] as? [String: Any])?["relativePathList"] as? [String]
+        var basePath = json["basePath"] as? String ?? (json["pasteData"] as? [String: Any])?["basePath"] as? String
+        var identifiers = json["identifiers"] as? String ?? (json["pasteData"] as? [String: Any])?["identifiers"] as? String
+
+        // Direct base64 file/image upload from the Web portal (or direct peers)
+        if let fileBase64 = json["fileBase64"] as? String,
+           let fileBytes = Data(base64Encoded: fileBase64) {
+            let rawName = (json["fileName"] as? String) ?? "upload.bin"
+            let safeName = (rawName as NSString).lastPathComponent
+            let isImg = (type == .image) || safeName.lowercased().hasSuffix(".png") || safeName.lowercased().hasSuffix(".jpg") || safeName.lowercased().hasSuffix(".jpeg")
+            let folderName = isImg ? "images" : "files"
+            let relPath = "web/\(Int64(Date().timeIntervalSince1970 * 1000))_\(safeName)"
+            let destURL = AppPaths.userData.appendingPathComponent(folderName).appendingPathComponent(relPath)
+            try? FileManager.default.createDirectory(at: destURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fileBytes.write(to: destURL, options: .atomic)
+            rels = [relPath]
+            basePath = folderName
+            if isImg { identifiers = "image/x-java-image" }
+        }
 
         let item = PasteItem(
             hash: hash,
@@ -571,7 +601,11 @@ final class PasteInbox: ObservableObject {
             text: text,
             url: url,
             html: html,
-            color: color
+            color: color,
+            relativePathList: rels,
+            count: rels?.count,
+            identifiers: identifiers,
+            basePath: basePath
         )
 
         let data = PasteData(
@@ -584,7 +618,7 @@ final class PasteInbox: ObservableObject {
             size: (json["size"] as? Int64) ?? 0,
             hash: hash,
             createTime: (json["createTime"] as? Int64) ?? Int64(Date().timeIntervalSince1970 * 1000),
-            pasteSearchContent: json["pasteSearchContent"] as? String,
+            pasteSearchContent: (json["pasteSearchContent"] as? String) ?? text ?? rels?.first,
             pasteState: 1,
             remote: true
         )
@@ -593,6 +627,24 @@ final class PasteInbox: ObservableObject {
         PasteStore.shared.add(data)
         if ConfigStore.shared.config.enableClipboardRelay {
             PasteboardService.shared.writeToClipboard(item)
+        }
+        // If this remote item references a file/image that does not exist locally yet,
+        // pull it from the origin peer in the background and save it to disk.
+        if let firstRel = rels?.first, let bp = basePath,
+           let localURL = item.firstFileURL,
+           !FileManager.default.fileExists(atPath: localURL.path),
+           !originHost.isEmpty {
+            let peerPort = originPort > 0 ? originPort : 13129
+            Task { @MainActor in
+                if let pulled = try? await SyncClient.pullFile(relativePath: firstRel, basePath: bp, host: originHost, port: peerPort) {
+                    try? FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? pulled.data.write(to: localURL, options: .atomic)
+                    PasteStore.shared.reload()
+                    if ConfigStore.shared.config.enableClipboardRelay {
+                        PasteboardService.shared.writeToClipboard(item)
+                    }
+                }
+            }
         }
         // Fan out to every other paired device, single hop: the origin is
         // excluded so the item never loops, and `remote` tagging keeps a
@@ -615,7 +667,7 @@ final class PasteInbox: ObservableObject {
             if combined.count >= 50 { break }
         }
         let payload = combined.map { item -> [String: Any] in
-            [
+            var dict: [String: Any] = [
                 "id": item.id,
                 "appInstanceId": item.appInstanceId,
                 "favorite": item.favorite,
@@ -627,6 +679,13 @@ final class PasteInbox: ObservableObject {
                 "remote": item.remote,
                 "text": item.pasteAppearItem.text ?? item.pasteAppearItem.url ?? item.pasteSearchContent ?? "",
             ]
+            if let rels = item.pasteAppearItem.relativePathList, !rels.isEmpty {
+                dict["relativePathList"] = rels
+            }
+            if let bp = item.pasteAppearItem.basePath {
+                dict["basePath"] = bp
+            }
+            return dict
         }
         return try? JSONSerialization.data(withJSONObject: payload)
     }

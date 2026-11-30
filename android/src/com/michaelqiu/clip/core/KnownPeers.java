@@ -113,6 +113,40 @@ public final class KnownPeers {
         return null;
     }
 
+    /**
+     * Corrects the app instance id stored for a peer at host:port. Rows
+     * recorded through the broadcast fallback have no id, and legacy rows may
+     * hold our own; the relay compares against this field to exclude the
+     * origin, so a wrong value sends every forwarded paste straight back.
+     * A push carries the peer's real id, so the row repairs itself on use.
+     */
+    public static void adoptPeerAppInstanceId(Context c, String host, int port,
+                                              String appInstanceId) {
+        if (appInstanceId == null || appInstanceId.isEmpty()) return;
+        java.util.List<Peer> current = all(c);
+        int idx = -1;
+        for (int i = 0; i < current.size(); i++) {
+            Peer p = current.get(i);
+            if (p.host.equals(host) && p.port == port) { idx = i; break; }
+            // A peer that changed address is keyed by its device id, so the
+            // incoming id itself identifies the row to repair.
+            if (p.deviceId.equals(appInstanceId) || p.appInstanceId.equals(appInstanceId)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) return;
+        Peer p = current.get(idx);
+        if (p.appInstanceId.equals(appInstanceId)) return;
+        // Adopt the peer's real identity as the row key, so a legacy row
+        // keyed by address can still be matched by later address updates.
+        String rowId = p.deviceId.equals(appInstanceId) ? p.deviceId : appInstanceId;
+        current.set(idx, new Peer(rowId, p.host, p.port, appInstanceId, p.peerToken));
+        save(c, current);
+        android.util.Log.i("KnownPeers", "peer at " + host + ":" + port
+                + " identified as " + appInstanceId);
+    }
+
     public static void forget(Context c, String deviceId) {
         PeerTokens.revoke(c, deviceId);
         JSONArray arr = new JSONArray();
@@ -123,6 +157,51 @@ public final class KnownPeers {
                 o.put("deviceId", p.deviceId);
                 o.put("host", p.host);
                 o.put("port", p.port);
+                arr.put(o);
+            }
+        } catch (Exception ignored) {}
+        prefs(c).edit().putString(KEY, arr.toString()).apply();
+    }
+
+    /**
+     * Points a remembered row at a freshly discovered address. A Mac that
+     * changes IP keeps the same device id, and the stale row otherwise makes
+     * every push fail with a connection error until the user re-pairs.
+     */
+    public static void updateAddress(Context c, String deviceId,
+                                     String host, int port) {
+        if (deviceId == null || deviceId.isEmpty()) return;
+        java.util.List<Peer> current = all(c);
+        // Rows keyed by device id match directly; rows recorded before
+        // identity was stored are keyed by address and matched by their
+        // app instance id instead.
+        int target = -1;
+        for (int i = 0; i < current.size(); i++) {
+            Peer p = current.get(i);
+            if (p.deviceId.equals(deviceId) || p.appInstanceId.equals(deviceId)) {
+                target = i;
+                break;
+            }
+        }
+        if (target < 0) return;
+        Peer p = current.get(target);
+        if (p.host.equals(host) && p.port == port) return;
+        current.set(target, new Peer(p.deviceId, host, port, p.appInstanceId, p.peerToken));
+        save(c, current);
+        android.util.Log.i("KnownPeers", deviceId + " moved to " + host + ":" + port);
+    }
+
+    /** Persists the list in the order given, newest first. */
+    private static void save(Context c, java.util.List<Peer> list) {
+        JSONArray arr = new JSONArray();
+        try {
+            for (Peer p : list) {
+                JSONObject o = new JSONObject();
+                o.put("deviceId", p.deviceId);
+                o.put("host", p.host);
+                o.put("port", p.port);
+                o.put("appInstanceId", p.appInstanceId);
+                o.put("peerToken", p.peerToken);
                 arr.put(o);
             }
         } catch (Exception ignored) {}

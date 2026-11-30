@@ -122,3 +122,32 @@ extension IconColor {
             : IconColor(bgColor: Color.cpSurfaceContainerHighestLight, color: Color.cpOnSurfaceVariantLight)
     }
 }
+// MARK: - Liquid Glass (macOS 26 / iOS 26)
+
+/// Glass belongs to the navigation layer only — the sidebar, the floating
+/// search panel and window chrome. Content surfaces (the pasteboard list,
+/// settings forms, any text block) stay opaque, because translucency there
+/// costs the contrast those layers were tuned for.
+enum GlassSurface {
+    /// True when the OS can render real Liquid Glass.
+    static var isSupported: Bool {
+        if #available(macOS 26.0, iOS 26.0, *) { return true }
+        return false
+    }
+}
+
+extension View {
+    /// Navigation-layer material. Renders Liquid Glass on 26+, and the
+    /// supplied solid colour everywhere else, so older systems keep the
+    /// look they were designed against.
+    @ViewBuilder
+    func navigationGlass<S: Shape>(_ fallback: Color, in shape: S) -> some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self.background(fallback, in: shape)
+        }
+    }
+
+
+}

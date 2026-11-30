@@ -49,12 +49,14 @@ final class PasteStore: ObservableObject {
 
     /// Adds a captured or received paste at the top and persists the list.
     func add(_ item: PasteData) {
-        // A capture and a received push can describe the same content within a
-        // second of each other. Without this the list fills with duplicates.
-        if let first = allItems.first,
-           first.hash == item.hash,
-           abs(first.createTime - item.createTime) < 2000 {
-            return
+        // If the exact same item already exists within the list, remove the
+        // older duplicate so it moves cleanly to the front. If it is already
+        // the top item within 2 seconds (e.g. capture + relay echo), drop it.
+        if let existingIdx = allItems.firstIndex(where: { $0.hash == item.hash }) {
+            if existingIdx == 0 && abs(allItems[0].createTime - item.createTime) < 2000 {
+                return
+            }
+            allItems.remove(at: existingIdx)
         }
         allItems.insert(item, at: 0)
         while allItems.count > Self.maxItems {
@@ -73,10 +75,12 @@ final class PasteStore: ObservableObject {
 
     private func save() {
         AppPaths.ensureAllExist()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(allItems) else { return }
-        try? data.write(to: Self.storeFile, options: .atomic)
+        let itemsToSave = allItems
+        DispatchQueue.global(qos: .utility).async {
+            let encoder = JSONEncoder()
+            guard let data = try? encoder.encode(itemsToSave) else { return }
+            try? data.write(to: Self.storeFile, options: .atomic)
+        }
     }
 
     private func load() -> [PasteData]? {
