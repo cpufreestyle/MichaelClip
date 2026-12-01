@@ -29,6 +29,14 @@ public sealed class PasteItem
     [JsonPropertyName("color")] public string? Color { get; set; }
     [JsonPropertyName("relativePathList")] public List<string>? RelativePathList { get; set; }
     [JsonPropertyName("basePath")] public string? BasePath { get; set; }
+    [JsonPropertyName("count")] public int Count { get; set; }
+    [JsonPropertyName("fileInfoTreeMap")] public Dictionary<string, FileInfoTree>? FileInfoTreeMap { get; set; }
+    [JsonPropertyName("identifiers")] public string? Identifiers { get; set; }
+
+    /// True when this item is a file-backed paste (image or file). Such items
+    /// reference bytes under a base directory instead of inlining them.
+    public bool IsFileBacked => RelativePathList is { Count: > 0 }
+        && (BasePath == "images" || BasePath == "files");
 
     public PasteType Type()
     {
@@ -64,4 +72,13 @@ public sealed class PasteData
     [JsonPropertyName("pasteSearchContent")] public string? SearchContent { get; set; }
     [JsonPropertyName("pasteState")] public int State { get; set; } = 1;
     [JsonPropertyName("remote")] public bool Remote { get; set; }
+}
+
+/// Mirrors the per-file descriptor macOS/iOS send inside fileInfoTreeMap.
+public sealed class FileInfoTree
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("type")] public string Type { get; set; } = "file";
+    [JsonPropertyName("size")] public long Size { get; set; }
+    [JsonPropertyName("hash")] public string Hash { get; set; } = "";
 }

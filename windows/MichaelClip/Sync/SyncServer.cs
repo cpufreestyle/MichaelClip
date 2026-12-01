@@ -277,6 +277,20 @@ public sealed class SyncServer : IDisposable
             item.Url = Str(json, "url") ?? Str(json, "pasteData", "url");
             item.Html = Str(json, "html") ?? Str(json, "pasteData", "html");
             item.Color = Str(json, "color") ?? Str(json, "pasteData", "color");
+            item.BasePath = Str(json, "basePath") ?? Str(json, "pasteData", "basePath");
+            item.Identifiers = Str(json, "identifiers") ?? Str(json, "pasteData", "identifiers");
+            if (json.TryGetProperty("relativePathList", out var rels)
+                && rels.ValueKind == JsonValueKind.Array)
+            {
+                item.RelativePathList = rels.EnumerateArray()
+                    .Select(x => x.GetString() ?? "")
+                    .Where(x => x.Length > 0)
+                    .ToList();
+            }
+            if (json.TryGetProperty("count", out var cnt) && cnt.ValueKind == JsonValueKind.Number)
+            {
+                item.Count = cnt.GetInt32();
+            }
 
             var data = new PasteData
             {
@@ -297,8 +311,28 @@ public sealed class SyncServer : IDisposable
             // The pasteboard list is what the user sees, so a push lands there
             // too and survives a restart.
             PasteStore.Shared.Add(data);
-            OnRemoteItemAccepted?.Invoke(item);
             PasteRelay.Shared.Forward(data, originId);
+            if (item.IsFileBacked)
+            {
+                // The bytes live on the sender: fetch them before relaying into
+                // the local clipboard so the item is immediately pasteable.
+                // Runs off the request thread; the clipboard relay handles the
+                // UI-thread hop itself.
+                _ = Task.Run(async () =>
+                {
+                    var peer = ResolvePeer(peerHost, peerAppId);
+                    if (peer is null) return;
+                    var rel = item.RelativePathList![0];
+                    var fetched = await SyncClient.PullFileAsync(peer.Host, peer.Port, rel, item.BasePath ?? "");
+                    if (fetched is null) return;
+                    SaveFetchedImage(rel, item.BasePath ?? "images", fetched.Value.bytes);
+                    OnRemoteItemAccepted?.Invoke(item);
+                });
+            }
+            else
+            {
+                OnRemoteItemAccepted?.Invoke(item);
+            }
         }
         catch (Exception ex)
         {
@@ -320,7 +354,22 @@ public sealed class SyncServer : IDisposable
             if (!doc.RootElement.TryGetProperty("relativePath", out var rp))
                 return (400, """{"error":"missing relativePath"}""");
             var rel = rp.GetString() ?? "";
-            var fullPath = Path.GetFullPath(Path.Combine(SettingsStore.ResolveDirectory(), rel));
+            var basePath = doc.RootElement.TryGetProperty("basePath", out var bp)
+                ? bp.GetString() ?? ""
+                : "";
+
+            // The sender may address bytes either as "<base>/<rel>" or with the
+            // base passed separately (image items reference paths under images/).
+            // Mirror the macOS server: when base is given and rel does not
+            // already carry it, prepend it.
+            var combined = rel;
+            if (!string.IsNullOrEmpty(basePath)
+                && !rel.StartsWith(basePath + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                combined = Path.Combine(basePath, rel);
+            }
+
+            var fullPath = Path.GetFullPath(Path.Combine(SettingsStore.ResolveDirectory(), combined));
             if (!fullPath.StartsWith(Path.GetFullPath(SettingsStore.ResolveDirectory()), StringComparison.OrdinalIgnoreCase)
                 || !File.Exists(fullPath))
             {
@@ -332,6 +381,40 @@ public sealed class SyncServer : IDisposable
         catch (Exception ex)
         {
             return (400, JsonSerializer.Serialize(new { error = ex.Message }));
+        }
+    }
+
+    /// Finds the peer that pushed an item, so its bytes can be fetched. The
+    /// request source address and the payload's app instance id are both
+    /// tried, since discovery may report a different address than the one the
+    /// push came from.
+    private static KnownPeer? ResolvePeer(string peerHost, string peerAppId)
+    {
+        if (string.IsNullOrEmpty(peerHost) && string.IsNullOrEmpty(peerAppId)) return null;
+        return KnownPeers.All.FirstOrDefault(p =>
+            (!string.IsNullOrEmpty(p.AppInstanceId) && p.AppInstanceId == peerAppId)
+            || (!string.IsNullOrEmpty(p.DeviceId) && p.DeviceId == peerAppId)
+            || (!string.IsNullOrEmpty(peerHost) && p.Host == peerHost));
+    }
+
+    /// Persists bytes fetched from a peer under its base directory (images/
+    /// or files/) so the local copy can be pasted and relayed. Best-effort.
+    private static void SaveFetchedImage(string relativePath, string basePath, byte[] bytes)
+    {
+        try
+        {
+            var root = Path.GetFullPath(SettingsStore.ResolveDirectory());
+            var folder = string.IsNullOrEmpty(basePath) ? "images" : basePath;
+            var path = Path.GetFullPath(Path.Combine(root, folder, relativePath));
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, bytes);
+            Log.Info($"stored fetched file {folder}/{relativePath} ({bytes.LongLength} B)");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"store fetched file failed: {ex.Message}");
         }
     }
 

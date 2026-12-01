@@ -1,4 +1,5 @@
 
+using System.IO;
 using System.Text;
 using System.Net.Http;
 using System.Text.Json;
@@ -76,6 +77,9 @@ public static class SyncClient
             if (!string.IsNullOrEmpty(item.Item.Color)) payload["color"] = item.Item.Color!;
             if (item.Item.RelativePathList is { Count: > 0 }) payload["relativePathList"] = item.Item.RelativePathList;
             if (!string.IsNullOrEmpty(item.Item.BasePath)) payload["basePath"] = item.Item.BasePath!;
+            if (item.Item.Count > 0) payload["count"] = item.Item.Count;
+            if (item.Item.FileInfoTreeMap is { Count: > 0 }) payload["fileInfoTreeMap"] = item.Item.FileInfoTreeMap;
+            if (!string.IsNullOrEmpty(item.Item.Identifiers)) payload["identifiers"] = item.Item.Identifiers!;
             if (item.Item.ExtraInfo.Count > 0) payload["extraInfo"] = item.Item.ExtraInfo;
 
             var request = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:{port}/sync/paste")
@@ -103,6 +107,48 @@ public static class SyncClient
         {
             Log.Warn($"push failed: {ex.Message}");
             return false;
+        }
+    }
+
+    /// POST /pull/file. Fetches file bytes referenced by a remote item (e.g.
+    /// an image) from a peer's sync server. Returns null on any failure.
+    public static async Task<(string fileName, byte[] bytes)?> PullFileAsync(
+        string host, int port, string relativePath, string basePath)
+    {
+        try
+        {
+            var body = JsonSerializer.Serialize(new { relativePath, basePath });
+            var request = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:{port}/pull/file")
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+
+            var token = KnownPeers.TokenFor(host, port);
+            if (!string.IsNullOrEmpty(token))
+            {
+                request.Headers.Add("X-MC-Token", token);
+            }
+            request.Headers.Add("X-MC-Origin", DeviceIdentity.AppInstanceId);
+
+            var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warn($"pull file from {host}:{port} -> HTTP {(int)response.StatusCode}");
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var b64 = doc.RootElement.TryGetProperty("base64", out var b) ? b.GetString() : null;
+            if (string.IsNullOrEmpty(b64)) return null;
+            var name = doc.RootElement.TryGetProperty("fileName", out var n)
+                ? n.GetString()
+                : Path.GetFileName(relativePath);
+            return (string.IsNullOrEmpty(name) ? Path.GetFileName(relativePath) : name, Convert.FromBase64String(b64));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"pull file failed: {ex.Message}");
+            return null;
         }
     }
 }
