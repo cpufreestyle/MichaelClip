@@ -29,6 +29,7 @@ public sealed class MdnsBrowser : IDisposable
     private Socket? socket;
     private System.Timers.Timer? timer;
     private readonly Dictionary<string, DiscoveredDevice> devices = new();
+    private readonly Dictionary<string, DateTime> scannedAt = new();
     private readonly object gate = new();
 
     public event Action? DevicesChanged;
@@ -321,6 +322,38 @@ public sealed class MdnsBrowser : IDisposable
         {
             lock (gate) return devices.Values.ToList();
         }
+    }
+
+    /// Files a device found by SubnetScanner under the same map mDNS uses, so
+    /// the device list needs no second source. Scanned entries expire like
+    /// mDNS ones: a host that stops answering drops off after a few minutes.
+    public void MergeScanned(DiscoveredDevice device)
+    {
+        lock (gate)
+        {
+            devices[device.Id] = device;
+            scannedAt[device.Id] = DateTime.UtcNow;
+        }
+        DevicesChanged?.Invoke();
+    }
+
+    /// Drops scanned entries that have not been re-confirmed recently.
+    public void ExpireScanned()
+    {
+        var cutoff = DateTime.UtcNow - TimeSpan.FromMinutes(5);
+        var removed = false;
+        lock (gate)
+        {
+            foreach (var (id, seen) in scannedAt.ToList())
+            {
+                if (seen < cutoff && devices.Remove(id))
+                {
+                    scannedAt.Remove(id);
+                    removed = true;
+                }
+            }
+        }
+        if (removed) DevicesChanged?.Invoke();
     }
 
     /// Builds a standard mDNS PTR question.

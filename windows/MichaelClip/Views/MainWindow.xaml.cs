@@ -245,6 +245,7 @@ public partial class MainWindow : Window
     public void ReloadDevices()
     {
         if (DevicesPanel == null || PairedPanel == null) return;
+        MdnsBrowser.Shared.ExpireScanned();
         DevicesPanel.Children.Clear();
         PairedPanel.Children.Clear();
 
@@ -262,11 +263,16 @@ public partial class MainWindow : Window
             .Where(d => d != null)
             .ToList();
 
-        var seen = new HashSet<string>();
+        // Track ids *and* addresses: mDNS reports a device id while the UDP
+            // path only knows a name, so comparing the two namespaces directly
+            // let the same host appear twice.
+            var seen = new HashSet<string>();
+        var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var device in MdnsBrowser.Shared.Devices)
         {
             if (!seen.Add(device.Id)) continue;
             var host = device.ResolvedHost ?? "";
+            if (host.Length > 0) seenHosts.Add(host);
             var platform = device.Endpoint.EndpointInfo.Platform?.Name ?? "Unknown";
             DevicesPanel.Children.Add(DeviceRow(device.Endpoint.EndpointInfo.DeviceName, host,
                 device.ResolvedPort, platform, device.Endpoint.AppInfo.AppInstanceId,
@@ -275,8 +281,10 @@ public partial class MainWindow : Window
 
         foreach (var peer in BroadcastDiscovery.Shared.Peers)
         {
-            if (seen.Contains(peer.Name)) continue;
+            // Already listed via mDNS / scan when the name or address matches.
+            if (seen.Contains(peer.Name) || seenHosts.Contains(peer.Host)) continue;
             seen.Add(peer.Name);
+            seenHosts.Add(peer.Host);
             DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "Unknown", "", "",
                 peer.Port > 0 ? null : L10n.ResolvingPort));
         }
@@ -512,6 +520,7 @@ public partial class MainWindow : Window
         {
             Interval = TimeSpan.FromSeconds(3)
         };
+        var ticks = 0;
         timer.Tick += (_, _) =>
         {
             if (PairingCodeText != null && PairingCodeText.Text != PairingCode.Shared.Current)
@@ -519,6 +528,16 @@ public partial class MainWindow : Window
                 PairingCodeText.Text = PairingCode.Shared.Current;
             }
             ReloadDevices();
+
+            // mDNS and the UDP probe both need multicast/broadcast to survive
+            // the access point. When it does not, fall back to a plain TCP
+            // sweep of our own /24: once shortly after start, then each
+            // minute. Skipped when the user turned subnet scan off.
+            ticks++;
+            if (SettingsStore.GetBool("subnetScan", true) && (ticks == 2 || ticks % 20 == 0))
+            {
+                _ = Sync.SubnetScanner.Shared.ScanAsync();
+            }
         };
         timer.Start();
     }

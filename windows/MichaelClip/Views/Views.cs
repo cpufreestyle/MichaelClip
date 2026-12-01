@@ -691,6 +691,21 @@ internal static class Views
         AddRight(discoveryRow, discoveryToggle);
         root.Children.Add(discoveryRow);
 
+        var subnetRow = SettingRow(L10n.SubnetScan);
+        var subnetToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("subnetScan", true),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        subnetToggle.Checked += (_, _) =>
+        {
+            SettingsStore.Set("subnetScan", true);
+            _ = SubnetScanner.Shared.ScanAsync();
+        };
+        subnetToggle.Unchecked += (_, _) => SettingsStore.Set("subnetScan", false);
+        AddRight(subnetRow, subnetToggle);
+        root.Children.Add(subnetRow);
+
         var encryptRow = SettingRow(L10n.EncryptedSync);
         var encryptToggle = new CheckBox
         {

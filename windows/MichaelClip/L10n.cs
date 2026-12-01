@@ -129,6 +129,7 @@ public static class L10n
     // Network
     public static string SyncPort => T("Sync port", "同步端口");
     public static string Discovery => T("Discovery", "局域网发现");
+    public static string SubnetScan => T("Scan subnet for peers", "扫描子网查找设备");
     public static string EncryptedSync => T("Encrypted sync", "加密同步");
     public static string Blacklist => T("Blacklist", "黑名单");
     public static string ManualProxy => T("Manual proxy", "手动代理");

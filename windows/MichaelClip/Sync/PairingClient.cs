@@ -15,7 +15,8 @@ public sealed class PairingClient
     public string Status { get; private set; } = "Not paired";
     public string? LastError { get; private set; }
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    // Same reasoning as SyncClient: LAN traffic must never go through a proxy.
+    private static readonly HttpClient Http = SyncClient.CreateLanClient(TimeSpan.FromSeconds(5));
 
     /// POST /sync/trust. Returns the token the peer issued, or null on failure.
     public async Task<string?> TrustAsync(string host, int port, string token,

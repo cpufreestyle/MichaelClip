@@ -11,10 +11,24 @@ namespace MichaelClip.Sync;
 
 public static class SyncClient
 {
-    private static readonly HttpClient Http = new()
-    {
-        Timeout = TimeSpan.FromSeconds(5)
-    };
+    /// A client for talking to peers on the local network. Proxy is disabled
+    /// on purpose: with a system proxy installed (Clash/Shadowrocket and
+    /// friends) every request to 172.16.x.x otherwise goes through it, so a
+    /// request to our own address came back with a *peer's* syncInfo and the
+    /// device list showed the wrong IP.
+    internal static HttpClient CreateLanClient(TimeSpan timeout) =>
+        new(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(3),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        })
+        {
+            Timeout = timeout
+        };
+
+    private static readonly HttpClient Http = CreateLanClient(TimeSpan.FromSeconds(5));
 
     public static async Task<SyncInfo?> FetchSyncInfoAsync(string host, int port)
         => await FetchSyncInfoAsync(host, port, CancellationToken.None);
