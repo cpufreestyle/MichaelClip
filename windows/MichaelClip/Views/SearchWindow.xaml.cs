@@ -73,18 +73,48 @@ public partial class SearchWindow : Window
     private void Refresh()
     {
         var q = SearchBox.Text?.Trim() ?? "";
-        results.Clear();
+
+        // Reuse the view models by id: rebuilding 500 of them on every
+        // keystroke threw away the cached display strings for the whole list.
+        var keep = new HashSet<long>();
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (!results[i].Data.Matches(q)) continue;
+            keep.Add(results[i].Id);
+        }
+
+        for (var i = results.Count - 1; i >= 0; i--)
+        {
+            if (!keep.Contains(results[i].Id)) results.RemoveAt(i);
+        }
+
+        var index = 0;
         foreach (var item in PasteStore.Shared.Items)
         {
-            if (q.Length == 0 ||
-                (item.Item.Text?.Contains(q, System.StringComparison.OrdinalIgnoreCase) ?? false) ||
-                (item.Item.Url?.Contains(q, System.StringComparison.OrdinalIgnoreCase) ?? false))
+            if (!item.Matches(q)) continue;
+            var existing = IndexOf(item.Id);
+            if (existing < 0)
             {
-                results.Add(new PasteCardVm(item));
+                results.Insert(index, new PasteCardVm(item));
             }
+            else if (existing != index)
+            {
+                results.Move(existing, index);
+            }
+            index++;
         }
+
         ResultsList.SelectedIndex = selectedIndex >= 0 && selectedIndex < results.Count
             ? selectedIndex : 0;
+    }
+
+    private int IndexOf(long id)
+    {
+        for (var i = 0; i < results.Count; i++)
+        {
+            if (results[i].Id == id) return i;
+        }
+        return -1;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -97,7 +127,9 @@ public partial class SearchWindow : Window
         }
         else if (e.Key == Key.Enter && ResultsList.SelectedItem is PasteCardVm vm)
         {
-            Clipboard.SetText(vm.Data.Item.Text ?? "");
+            // Same reasoning as the main list: an image row must land on the
+            // clipboard as an image, not clear it with an empty string.
+            Services.ClipboardService.Shared.WriteToClipboard(vm.Data.Item);
             HideSearch();
             e.Handled = true;
         }

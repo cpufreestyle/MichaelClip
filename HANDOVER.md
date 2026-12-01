@@ -1303,7 +1303,13 @@ Timer）。改成：首次连接超时即判定该地址无主机，直接跳过
 **7. 空状态**
 剪贴板空态改成大图标 + 主文案 + 副提示两级层次。
 
-**8. 剪贴板写入路径统一**
+**8. 搜索弹窗**
+`SearchWindow` 每次按键都会重建全部 VM，现改为按 id 复用 + 就地移动；
+行标题从 `Text`（图片为空）改绑 `Title`；回车写入走
+`ClipboardService.WriteToClipboard`。过滤统一用 `PasteData.Matches`（含
+`SearchContent` 与来源）。
+
+**9. 剪贴板写入路径统一**
 列表选中、右键"复制"两处原来直接 `Clipboard.SetText(vm.Data.Item.Text ?? "")`，
 选到图片项时会把剪贴板清空。统一走
 `ClipboardService.WriteToClipboard(item)`（图片走图片分支，并抑制自写回声）。
