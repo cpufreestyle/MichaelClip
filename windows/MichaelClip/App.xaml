@@ -114,7 +114,14 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ScrollViewer VerticalScrollBarVisibility="Hidden" />
+                            <!-- WPF locates the editable text area by this
+                                 name. Without PART_ContentHost the TextBox
+                                 renders its text but the caret never lands and
+                                 typed input does nothing. -->
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          VerticalScrollBarVisibility="Hidden"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" />
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
