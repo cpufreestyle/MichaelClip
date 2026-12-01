@@ -27,15 +27,16 @@ public sealed class SubnetScanner
 
     private const int Parallelism = 64;
 
-    private int scanning;
+    // Serialises scans instead of dropping concurrent calls: the manual refresh
+// button must return a fresh sweep, not whatever the minute timer started.
+    private readonly SemaphoreSlim gate = new(1, 1);
 
-    public bool IsScanning => Volatile.Read(ref scanning) == 1;
+    public bool IsScanning => gate.CurrentCount == 0;
 
-    /// Scans the local /24 once. Safe to call repeatedly: concurrent calls
-    /// return immediately.
+    /// Scans the local /24 once. Concurrent calls queue behind each other.
     public async Task ScanAsync()
     {
-        if (Interlocked.CompareExchange(ref scanning, 1, 0) != 0) return;
+        await gate.WaitAsync();
         try
         {
             var prefixes = NetworkInfo.LocalHostInfoList()
@@ -76,7 +77,7 @@ public sealed class SubnetScanner
         }
         finally
         {
-            Volatile.Write(ref scanning, 0);
+            gate.Release();
         }
     }
 

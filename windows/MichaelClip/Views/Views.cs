@@ -299,8 +299,30 @@ internal static class Views
         left.Children.Add(statusDot);
         left.Children.Add(statusText);
 
-        var refreshBtn = new Button { Content = "\uE72C", FontFamily = new FontFamily("Segoe MDL2 Assets"), Width = 36, Height = 36 };
-        refreshBtn.Click += (_, _) => host.ReloadDevices();
+        var refreshBtn = new Button
+        {
+            Content = "\uE72C",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            Width = 36,
+            Height = 36,
+            ToolTip = L10n.SubnetScan
+        };
+        // A plain reload only re-reads the cached list. Sweep the subnet too,
+        // so a peer that just came online shows up on the first click instead
+        // of waiting for the minute timer.
+        refreshBtn.Click += async (_, _) =>
+        {
+            refreshBtn.IsEnabled = false;
+            try
+            {
+                await SubnetScanner.Shared.ScanAsync();
+                host.ReloadDevices();
+            }
+            finally
+            {
+                refreshBtn.IsEnabled = true;
+            }
+        };
         Grid.SetColumn(left, 0);
         Grid.SetColumn(refreshBtn, 1);
         header.Children.Add(left);
