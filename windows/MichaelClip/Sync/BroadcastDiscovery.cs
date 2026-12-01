@@ -24,7 +24,12 @@ public sealed class BroadcastDiscovery : IDisposable
     private UdpClient? listener;
     private System.Timers.Timer? timer;
     private readonly Dictionary<string, BroadcastPeer> found = new();
+    private readonly Dictionary<string, DateTime> lastResolve = new();
+    private readonly Dictionary<string, DateTime> lastAnswer = new();
     private readonly object gate = new();
+
+    /// At most one port resolve per peer inside this window.
+    private const int ResolveThrottleSeconds = 5;
 
     public event Action? PeersChanged;
 
@@ -72,20 +77,50 @@ public sealed class BroadcastDiscovery : IDisposable
                 // name would show up as a ghost device that never resolves.
                 if (IsLocalAddress(result.RemoteEndPoint.Address)) continue;
 
-                // Answer the probe so the peer learns about us too.
-                SendAnswer(host);
+                // Answer the probe so the peer learns about us too. A chatty peer can
+                // send dozens of probes per second; answering every one burns
+                // CPU for no benefit, so reply at most once per second per host.
+                var answerNow = DateTime.UtcNow;
+                var shouldAnswer = true;
+                lock (gate)
+                {
+                    if (lastAnswer.TryGetValue(host, out var lastA) &&
+                        (answerNow - lastA).TotalMilliseconds < 1000)
+                    {
+                        shouldAnswer = false;
+                    }
+                    else
+                    {
+                        lastAnswer[host] = answerNow;
+                    }
+                }
+                if (shouldAnswer) SendAnswer(host);
 
                 // The UDP probe port is NOT the peer's sync HTTP port. On the
                 // Mac, the real CrossPaste app can own 13129, forcing this
                 // app to fall back to an ephemeral port. Pairing/push must go
                 // to the port the peer actually advertises, so resolve it
                 // once over HTTP before recording the peer.
+                //
+                // A busy peer can probe dozens of times a second. Resolving
+                // the port for every single packet floods the HTTP client and
+                // the UI event, so throttle to one resolve per peer per window.
+                var now = DateTime.UtcNow;
                 lock (gate)
                 {
-                    found[peerName] = new BroadcastPeer(peerName, host, 0);
+                    if (lastResolve.TryGetValue(peerName, out var last) &&
+                        (now - last).TotalSeconds < ResolveThrottleSeconds)
+                    {
+                        continue;
+                    }
+                    lastResolve[peerName] = now;
+                    var existing = found.TryGetValue(peerName, out var cur) ? cur : null;
+                    if (existing == null || existing.Port == 0)
+                    {
+                        found[peerName] = new BroadcastPeer(peerName, host, 0);
+                    }
                 }
                 Log.Info($"found peer {peerName} at {host}, resolving sync port");
-                PeersChanged?.Invoke();
                 _ = ResolvePeerPortAsync(peerName, host);
             }
             catch (Exception ex) when (listener != null)

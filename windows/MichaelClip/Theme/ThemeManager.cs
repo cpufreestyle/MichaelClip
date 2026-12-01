@@ -31,6 +31,17 @@ public static class ThemeManager
                 UriKind.Absolute)
         };
 
+        // The theme must live on Application.Resources, not only on the
+        // window: the screens build their brushes in code via
+        // Application.Current.Resources["..."], and a miss returns null,
+        // which makes TextBlock.Foreground draw nothing at all (the search
+        // bar and header icons were invisible for exactly this reason).
+        // App.xaml's styles are direct entries, so clearing the merged
+        // dictionaries does not drop them.
+        var app = Application.Current;
+        app.Resources.MergedDictionaries.Clear();
+        app.Resources.MergedDictionaries.Add(dict);
+
         window.Resources.MergedDictionaries.Clear();
         window.Resources.MergedDictionaries.Add(dict);
     }

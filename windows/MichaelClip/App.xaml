@@ -178,15 +178,21 @@
                             FontFamily="Segoe MDL2 Assets" FontSize="12"
                             Width="32" Height="32" Margin="0,0,16,0"
                             VerticalAlignment="Center"
-                            Style="{StaticResource {x:Type Button}}"
-                            Click="SharePaste_Click"
-                            Visibility="Collapsed">
+                            Click="SharePaste_Click">
                         <Button.Style>
+                            <!-- Share button appears on row hover, like the
+                                 macOS card. DataTrigger on the ancestor Border
+                                 because Setter.TargetName is not allowed here. -->
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                 <Setter Property="Background" Value="Transparent" />
                                 <Setter Property="BorderBrush" Value="Transparent" />
                                 <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+                                <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
                                     <Trigger Property="IsMouseOver" Value="True">
                                         <Setter Property="Background"
                                                 Value="{DynamicResource SurfaceContainerHigh}" />
@@ -197,28 +203,6 @@
                         </Button.Style>
                     </Button>
                 </Grid>
-                <Border.Triggers>
-                    <EventTrigger RoutedEvent="Border.MouseEnter">
-                        <BeginStoryboard>
-                            <Storyboard>
-                                <BooleanAnimationUsingKeyFrames Storyboard.TargetName="ShareBtn"
-                                                                Storyboard.TargetProperty="Visibility">
-                                    <DiscreteBooleanKeyFrame KeyTime="0:0:0" Value="True" />
-                                </BooleanAnimationUsingKeyFrames>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                    <EventTrigger RoutedEvent="Border.MouseLeave">
-                        <BeginStoryboard>
-                            <Storyboard>
-                                <BooleanAnimationUsingKeyFrames Storyboard.TargetName="ShareBtn"
-                                                                Storyboard.TargetProperty="Visibility">
-                                    <DiscreteBooleanKeyFrame KeyTime="0:0:0" Value="Collapsed" />
-                                </BooleanAnimationUsingKeyFrames>
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Border.Triggers>
             </Border>
         </DataTemplate>
 

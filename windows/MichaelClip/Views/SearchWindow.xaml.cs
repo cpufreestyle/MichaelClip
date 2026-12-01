@@ -24,7 +24,12 @@ public partial class SearchWindow : Window
             selectedIndex = ResultsList.SelectedIndex;
         };
 
-        SearchBox.TextChanged += (_, _) => Refresh();
+        SearchBox.TextChanged += (_, _) =>
+        {
+            SearchHint.Visibility = string.IsNullOrEmpty(SearchBox.Text)
+                ? Visibility.Visible : Visibility.Collapsed;
+            Refresh();
+        };
         ClearBtn.Click += (_, _) =>
         {
             SearchBox.Text = "";
@@ -37,10 +42,27 @@ public partial class SearchWindow : Window
         SearchBox.Text = "";
         selectedIndex = -1;
         Refresh();
+
         Show();
+        WindowState = WindowState.Normal;
+
+        // Centre once the window exists: before Show() the DPI scale is
+        // unknown and SystemParameters.WorkArea is in device pixels, which
+        // pushed the popup off the right edge of a 150%-scaled display.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+            var wa = SystemParameters.WorkArea;
+            var areaW = wa.Width / dpi.DpiScaleX;
+            var areaH = wa.Height / dpi.DpiScaleY;
+            Left = Math.Max(0, wa.Left / dpi.DpiScaleX + (areaW - ActualWidth) / 2);
+            Top = Math.Max(0, wa.Top / dpi.DpiScaleY + (areaH - ActualHeight) / 2);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
         Activate();
+        Topmost = true;
         SearchBox.Focus();
         SearchBox.SelectAll();
+        Log.Info($"search window shown ({results.Count} items)");
     }
 
     public void HideSearch()

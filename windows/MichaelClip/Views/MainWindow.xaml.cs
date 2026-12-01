@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Data;
 using MichaelClip.Models;
 using MichaelClip.Sync;
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
             Navigate(NavClipboard);
             ReloadAll();
             StartRefreshTimer();
+            ApplyStartupScreen();
         };
     }
 
@@ -72,6 +74,12 @@ public partial class MainWindow : Window
             // DWMWA_CAPTION_COLOR = 35, COLORREF is 0x00BBGGRR.
             var value = (uint)(color.R | (color.G << 8) | (color.B << 16));
             NativeMethods.DwmSetWindowAttribute(hwnd, 35, ref value, sizeof(uint));
+
+            // DWMWA_BORDER_COLOR = 34. Without it Windows 11 paints the frame
+            // with the system accent colour, which showed up magenta.
+            var outline = ((SolidColorBrush)FindResource("OutlineVariant")).Color;
+            var border = (uint)(outline.R | (outline.G << 8) | (outline.B << 16));
+            NativeMethods.DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(uint));
         }
         catch
         {
@@ -133,6 +141,42 @@ public partial class MainWindow : Window
     {
         ReloadClipboard();
         ReloadDevices();
+    }
+
+    /// Reads --screen <name> from the command line once the window is up.
+    private void ApplyStartupScreen()
+    {
+        var args = Environment.GetCommandLineArgs();
+        Log.Info($"startup args: {string.Join(' ', args)}");
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--search")
+            {
+                Services.ShortcutActions.Shared.SearchWindow.ShowSearch();
+                return;
+            }
+            if (args[i] == "--screen" && i + 1 < args.Length)
+            {
+                ShowScreen(args[i + 1]);
+                return;
+            }
+        }
+    }
+
+    /// Opens a screen by name. Used by the --screen command line switch so a
+    /// screenshot can target a page directly (and handy when scripting).
+    public void ShowScreen(string name)
+    {
+        var nav = name.ToLowerInvariant() switch
+        {
+            "devices" => NavDevices,
+            "settings" => NavSettings,
+            "share" => NavShare,
+            "about" => NavAbout,
+            _ => NavClipboard
+        };
+        nav.IsChecked = true;
+        Navigate(nav);
     }
 
     public void ReloadClipboard()
@@ -317,24 +361,24 @@ public partial class MainWindow : Window
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // left: platform icon + name + sub
-        var left = new StackPanel();
+        // left: platform icon beside the name, like the macOS device row
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
         var iconText = platform switch
         {
-            "Windows" => "\uE8B7",
-            "Android" => "\uE77A",
-            "iOS" => "\uE841",
-            "macOS" => "\uE7C1",
-            _ => "\uE71E"
+            "Windows" => "\uE7F4",   // Devices (desktop)
+            "Android" => "\uE717",   // Phone
+            "iOS" => "\uE717",       // Phone
+            "macOS" => "\uE7F4",     // Devices
+            _ => "\uE7F4"
         };
         left.Children.Add(new TextBlock
         {
             Text = iconText,
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 16,
+            FontSize = 18,
             Foreground = (Brush)Resources["Primary"],
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
+            Margin = new Thickness(0, 0, 10, 0)
         });
         var textStack = new StackPanel();
         textStack.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
@@ -485,46 +529,7 @@ public partial class MainWindow : Window
         ApplyTitleBarColor();
     }
 
-    // ---- Paste card context menu / share handlers ----
-    private void CopyPaste_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { DataContext: PasteCardVm vm })
-        {
-            Clipboard.SetText(vm.Data.Item.Text ?? "");
-            FlashCopy();
-        }
     }
-
-    private void DeletePaste_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { DataContext: PasteCardVm vm })
-        {
-            PasteStore.Shared.Remove(vm.Id);
-            ReloadClipboard();
-        }
-    }
-
-    private void FavoritePaste_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { DataContext: PasteCardVm vm })
-        {
-            vm.Data.Favorite = !vm.Data.Favorite;
-            ReloadClipboard();
-        }
-    }
-
-    private void SharePaste_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: PasteCardVm vm })
-        {
-            // Push to every paired peer; fire-and-forget.
-            foreach (var peer in KnownPeers.All)
-            {
-                _ = SyncClient.PushPasteAsync(vm.Data, peer.Host, peer.Port);
-            }
-        }
-    }
-}
 
 internal static class NativeMethods
 {

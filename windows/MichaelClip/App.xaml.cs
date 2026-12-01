@@ -1,6 +1,9 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
+using MichaelClip.Models;
 using MichaelClip.Sync;
+using MichaelClip.Views;
 
 namespace MichaelClip;
 
@@ -34,6 +37,7 @@ public partial class App : Application
             _ = System.Threading.Tasks.Task.Run(() => SendFileFromCommandLine(filePath));
         }
 
+        
         // Global shortcuts. Started after the server so a failed hook does not
         // stop sync from working: the listener reports the failure and the app
         // keeps running without shortcuts.
@@ -45,6 +49,45 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error($"global keyboard listener unavailable: {ex.Message}");
+        }
+    }
+
+    // ---- Paste card context menu / share handlers (DataTemplate in App.xaml) ----
+    private void CopyPaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            Clipboard.SetText(vm.Data.Item.Text ?? "");
+            (MainWindow as MainWindow)?.FlashCopy();
+        }
+    }
+
+    private void DeletePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            PasteStore.Shared.Remove(vm.Id);
+            (MainWindow as MainWindow)?.ReloadClipboard();
+        }
+    }
+
+    private void FavoritePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            vm.Data.Favorite = !vm.Data.Favorite;
+            (MainWindow as MainWindow)?.ReloadClipboard();
+        }
+    }
+
+    private void SharePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PasteCardVm vm })
+        {
+            foreach (var peer in KnownPeers.All)
+            {
+                _ = SyncClient.PushPasteAsync(vm.Data, peer.Host, peer.Port);
+            }
         }
     }
 

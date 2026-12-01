@@ -1,9 +1,11 @@
 using System.Windows.Media;
 
+namespace MichaelClip.Models;
+
 // MARK: - Paste card view model, mirrors PasteboardContentView item shape.
 // Adds the per-type colour chip and icon used in the list row, resolved from
 // PasteType (same palette as macOS ColorTokens).
-internal sealed class PasteCardVm
+public sealed class PasteCardVm
 {
     public PasteData Data { get; }
 
@@ -14,6 +16,26 @@ internal sealed class PasteCardVm
     public string Type => Data.Type.ToString();
     public string Size => Data.Size.ToString();
     public long Id => Data.Id;
+
+    /// Sub-line used by the search window: source · type · size.
+    public string Meta => $"{Source} · {Type} · {Size} B";
+
+    /// Relative time shown on the right of a search result.
+    public string Time
+    {
+        get
+        {
+            var ms = Data.CreateTime;
+            if (ms <= 0) return "";
+            var when = DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime();
+            var delta = DateTimeOffset.Now - when;
+            if (delta.TotalMinutes < 1) return "刚刚";
+            if (delta.TotalHours < 1) return $"{(int)delta.TotalMinutes} 分钟前";
+            if (delta.TotalDays < 1) return $"{(int)delta.TotalHours} 小时前";
+            if (delta.TotalDays < 30) return $"{(int)delta.TotalDays} 天前";
+            return when.ToString("yyyy-MM-dd");
+        }
+    }
 
     /// Colour of the left icon chip, per paste type.
     public Brush TypeColor => Data.Type switch

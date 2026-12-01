@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Input;
 using MichaelClip.Models;
 using MichaelClip.Sync;
@@ -62,8 +64,10 @@ internal static class Views
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 12, 0),
             FontSize = 14,
-            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            Visibility = Visibility.Visible
         };
+        Panel.SetZIndex(hint, 10);
         // X clear button – mirrors SwiftUI xmark.circle.fill
         var clearBtn = new Button
         {
@@ -101,9 +105,11 @@ internal static class Views
         searchHost.Children.Add(search);
         searchHost.Children.Add(clearBtn);
         searchHost.Children.Add(hint);
+        // The hint stays visible until the user types, like the macOS
+        // placeholder. Hiding it on focus left an empty-looking bar because
+        // this TextBox receives focus automatically when the window opens.
         void UpdateHint() => hint.Visibility = string.IsNullOrEmpty(search.Text)
             ? Visibility.Visible : Visibility.Collapsed;
-        search.GotFocus += (_, _) => hint.Visibility = Visibility.Collapsed;
         search.LostFocus += (_, _) => UpdateHint();
         Grid.SetColumn(searchHost, 1);
         hg.Children.Add(searchHost);
@@ -162,9 +168,13 @@ internal static class Views
             chip.Checked += (_, _) => host.SelectedType = type;
             chips.Children.Add(chip);
         }
-        chipRow.Children.Add(chips);
+        AddRight(chipRow, chips);
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Top
+        };
         var sendFileBtn = new Button
         {
             Content = L10n.Current == Language.Chinese ? "投送文件…" : "Send File…",
@@ -193,7 +203,7 @@ internal static class Views
         };
         actions.Children.Add(clearButton);
         Grid.SetColumn(actions, 1);
-        chipRow.Children.Add(actions);
+        AddRight(chipRow, actions);
         Grid.SetRow(chipRow, 2);
         root.Children.Add(chipRow);
 
@@ -204,7 +214,10 @@ internal static class Views
             BorderThickness = new Thickness(0),
             Margin = new Thickness(20, 0, 20, 20),
             ItemTemplate = (DataTemplate)Application.Current.Resources["PasteCard"],
-            AllowDrop = true
+            AllowDrop = true,
+            // Cards must span the full row: the default Left alignment sized
+            // each card to its text, which looked ragged.
+            ItemContainerStyle = ListItemStyle()
         };
         list.Drop += (_, e) =>
         {
@@ -303,8 +316,8 @@ internal static class Views
         codeGrid.ColumnDefinitions.Add(new ColumnDefinition());
         codeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var left = new StackPanel();
-        left.Children.Add(new TextBlock
+        var codeLeft = new StackPanel();
+        codeLeft.Children.Add(new TextBlock
         {
             Text = L10n.LocalPairingCode,
             Style = (Style)Application.Current.Resources["Muted"],
@@ -318,7 +331,7 @@ internal static class Views
             FontFamily = new FontFamily("Consolas, Cascadia Mono")
         };
         host.PairingCodeText = codeText;
-        left.Children.Add(codeText);
+        codeLeft.Children.Add(codeText);
 
         var right = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         var rotate = new Button { Content = L10n.RotateCode };
@@ -329,9 +342,9 @@ internal static class Views
         };
         right.Children.Add(rotate);
 
-        Grid.SetColumn(left, 0);
+        Grid.SetColumn(codeLeft, 0);
         Grid.SetColumn(right, 1);
-        codeGrid.Children.Add(left);
+        codeGrid.Children.Add(codeLeft);
         codeGrid.Children.Add(right);
         codeCard.Child = codeGrid;
         root.Children.Add(codeCard);
@@ -382,8 +395,8 @@ internal static class Views
 
         Grid.SetColumn(inputHost, 0);
         Grid.SetColumn(pairButton, 1);
-        pairRow.Children.Add(inputHost);
-        pairRow.Children.Add(pairButton);
+        AddRight(pairRow, inputHost);
+        AddRight(pairRow, pairButton);
         pairCard.Child = pairRow;
         root.Children.Add(pairCard);
 
@@ -424,7 +437,7 @@ internal static class Views
             Theme.ThemeManager.Mode = (Theme.ThemeMode)themeCombo.SelectedIndex;
             host.ApplyTheme();
         };
-        themeRow.Children.Add(themeCombo);
+        AddRight(themeRow, themeCombo);
         root.Children.Add(themeRow);
 
         var langRow = SettingRow(L10n.LanguageSetting);
@@ -441,7 +454,7 @@ internal static class Views
             L10n.Current = langCombo.SelectedIndex == 0 ? Language.English : Language.Chinese;
             host.ReloadAll();
         };
-        langRow.Children.Add(langCombo);
+        AddRight(langRow, langCombo);
         root.Children.Add(langRow);
 
         var searchHeightRow = SettingRow(L10n.SearchWindowHeight);
@@ -470,8 +483,8 @@ internal static class Views
             searchHeightText.Text = v.ToString();
             SettingsStore.Set("searchWindowHeight", v);
         };
-        searchHeightRow.Children.Add(searchHeightSlider);
-        searchHeightRow.Children.Add(searchHeightText);
+        AddRight(searchHeightRow, searchHeightSlider);
+        AddRight(searchHeightRow, searchHeightText);
         root.Children.Add(searchHeightRow);
 
         var urlPreviewRow = SettingRow(L10n.EnableUrlPreview);
@@ -482,7 +495,7 @@ internal static class Views
         };
         urlPreviewToggle.Checked += (_, _) => SettingsStore.Set("enableUrlPreview", true);
         urlPreviewToggle.Unchecked += (_, _) => SettingsStore.Set("enableUrlPreview", false);
-        urlPreviewRow.Children.Add(urlPreviewToggle);
+        AddRight(urlPreviewRow, urlPreviewToggle);
         root.Children.Add(urlPreviewRow);
 
         // ---- Pasteboard ----
@@ -496,7 +509,7 @@ internal static class Views
         };
         pasteListenToggle.Checked += (_, _) => Services.ClipboardService.Shared.IsEnabled = true;
         pasteListenToggle.Unchecked += (_, _) => Services.ClipboardService.Shared.IsEnabled = false;
-        pasteListenRow.Children.Add(pasteListenToggle);
+        AddRight(pasteListenRow, pasteListenToggle);
         root.Children.Add(pasteListenRow);
 
         var pastePrimaryRow = SettingRow(L10n.PastePrimaryTypeOnly);
@@ -507,7 +520,7 @@ internal static class Views
         };
         pastePrimaryToggle.Checked += (_, _) => SettingsStore.Set("pastePrimaryTypeOnly", true);
         pastePrimaryToggle.Unchecked += (_, _) => SettingsStore.Set("pastePrimaryTypeOnly", false);
-        pastePrimaryRow.Children.Add(pastePrimaryToggle);
+        AddRight(pastePrimaryRow, pastePrimaryToggle);
         root.Children.Add(pastePrimaryRow);
 
         var maxPasteRow = SettingRow(L10n.MaxNonFilePasteSize);
@@ -535,8 +548,8 @@ internal static class Views
             maxPasteText.Text = $"{v} MB";
             SettingsStore.Set("maxNonFilePasteSize", v);
         };
-        maxPasteRow.Children.Add(maxPasteSlider);
-        maxPasteRow.Children.Add(maxPasteText);
+        AddRight(maxPasteRow, maxPasteSlider);
+        AddRight(maxPasteRow, maxPasteText);
         root.Children.Add(maxPasteRow);
 
         var soundRow = SettingRow(L10n.Sound);
@@ -547,7 +560,7 @@ internal static class Views
         };
         soundToggle.Checked += (_, _) => SettingsStore.Set("pasteSound", true);
         soundToggle.Unchecked += (_, _) => SettingsStore.Set("pasteSound", false);
-        soundRow.Children.Add(soundToggle);
+        AddRight(soundRow, soundToggle);
         root.Children.Add(soundRow);
 
         var syncTextRow = SettingRow(L10n.SyncText);
@@ -558,7 +571,7 @@ internal static class Views
         };
         syncTextToggle.Checked += (_, _) => SettingsStore.Set("syncText", true);
         syncTextToggle.Unchecked += (_, _) => SettingsStore.Set("syncText", false);
-        syncTextRow.Children.Add(syncTextToggle);
+        AddRight(syncTextRow, syncTextToggle);
         root.Children.Add(syncTextRow);
 
         // ---- Storage ----
@@ -573,7 +586,7 @@ internal static class Views
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };
-        storagePathRow.Children.Add(storagePathText);
+        AddRight(storagePathRow, storagePathText);
         root.Children.Add(storagePathRow);
 
         var maxStorageRow = SettingRow(L10n.MaxStorage);
@@ -601,8 +614,8 @@ internal static class Views
             maxStorageText.Text = $"{v} MB";
             SettingsStore.Set("maxStorageMB", v);
         };
-        maxStorageRow.Children.Add(maxStorageSlider);
-        maxStorageRow.Children.Add(maxStorageText);
+        AddRight(maxStorageRow, maxStorageSlider);
+        AddRight(maxStorageRow, maxStorageText);
         root.Children.Add(maxStorageRow);
 
         var expireRow = SettingRow(L10n.ExpireCleanup);
@@ -613,7 +626,7 @@ internal static class Views
         };
         expireToggle.Checked += (_, _) => SettingsStore.Set("expireCleanup", true);
         expireToggle.Unchecked += (_, _) => SettingsStore.Set("expireCleanup", false);
-        expireRow.Children.Add(expireToggle);
+        AddRight(expireRow, expireToggle);
         root.Children.Add(expireRow);
 
         var cleanupPctRow = SettingRow(L10n.CleanupPercent);
@@ -641,15 +654,15 @@ internal static class Views
             cleanupPctText.Text = $"{v}%";
             SettingsStore.Set("cleanupPercent", v);
         };
-        cleanupPctRow.Children.Add(cleanupPctSlider);
-        cleanupPctRow.Children.Add(cleanupPctText);
+        AddRight(cleanupPctRow, cleanupPctSlider);
+        AddRight(cleanupPctRow, cleanupPctText);
         root.Children.Add(cleanupPctRow);
 
         // ---- Network ----
         root.Children.Add(Section(L10n.NetworkSection));
 
         var portRow = SettingRow(L10n.SyncPort);
-        portRow.Children.Add(new TextBlock
+        AddRight(portRow, new TextBlock
         {
             Text = SyncServer.Shared.Port.ToString(),
             Style = (Style)Application.Current.Resources["Muted"]
@@ -664,7 +677,7 @@ internal static class Views
         };
         discoveryToggle.Checked += (_, _) => SettingsStore.Set("discovery", true);
         discoveryToggle.Unchecked += (_, _) => SettingsStore.Set("discovery", false);
-        discoveryRow.Children.Add(discoveryToggle);
+        AddRight(discoveryRow, discoveryToggle);
         root.Children.Add(discoveryRow);
 
         var encryptRow = SettingRow(L10n.EncryptedSync);
@@ -675,18 +688,18 @@ internal static class Views
         };
         encryptToggle.Checked += (_, _) => SettingsStore.Set("encryptedSync", true);
         encryptToggle.Unchecked += (_, _) => SettingsStore.Set("encryptedSync", false);
-        encryptRow.Children.Add(encryptToggle);
+        AddRight(encryptRow, encryptToggle);
         root.Children.Add(encryptRow);
 
         var blacklistRow = SettingRow(L10n.Blacklist);
         var blacklistText = new TextBox
         {
-            Text = SettingsStore.GetString("blacklist", ""),
+            Text = SettingsStore.GetString("blacklist") ?? "",
             Width = 200,
             HorizontalAlignment = HorizontalAlignment.Left
         };
         blacklistText.TextChanged += (_, _) => SettingsStore.Set("blacklist", blacklistText.Text);
-        blacklistRow.Children.Add(blacklistText);
+        AddRight(blacklistRow, blacklistText);
         root.Children.Add(blacklistRow);
 
         var proxyRow = SettingRow(L10n.ManualProxy);
@@ -697,18 +710,18 @@ internal static class Views
         };
         proxyToggle.Checked += (_, _) => SettingsStore.Set("manualProxy", true);
         proxyToggle.Unchecked += (_, _) => SettingsStore.Set("manualProxy", false);
-        proxyRow.Children.Add(proxyToggle);
+        AddRight(proxyRow, proxyToggle);
         root.Children.Add(proxyRow);
 
         var proxyHostRow = SettingRow(L10n.ProxyHost);
         var proxyHostText = new TextBox
         {
-            Text = SettingsStore.GetString("proxyHost", ""),
+            Text = SettingsStore.GetString("proxyHost") ?? "",
             Width = 120,
             HorizontalAlignment = HorizontalAlignment.Left
         };
         proxyHostText.TextChanged += (_, _) => SettingsStore.Set("proxyHost", proxyHostText.Text);
-        proxyHostRow.Children.Add(proxyHostText);
+        AddRight(proxyHostRow, proxyHostText);
         root.Children.Add(proxyHostRow);
 
         var proxyPortRow = SettingRow(L10n.ProxyPort);
@@ -722,7 +735,7 @@ internal static class Views
         {
             if (int.TryParse(proxyPortText.Text, out var p)) SettingsStore.Set("proxyPort", p);
         };
-        proxyPortRow.Children.Add(proxyPortText);
+        AddRight(proxyPortRow, proxyPortText);
         root.Children.Add(proxyPortRow);
 
         // ---- Shortcut keys ----
@@ -787,9 +800,9 @@ internal static class Views
                 using var pathKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                     @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", true);
                 var envPath = pathKey?.GetValue("Path") as string ?? "";
-                if (!envPath.Split(';').Contains(Path.GetDirectoryName(exePath)!, StringComparer.OrdinalIgnoreCase))
+                if (!envPath.Split(';').Contains(System.IO.Path.GetDirectoryName(exePath)!, StringComparer.OrdinalIgnoreCase))
                 {
-                    pathKey?.SetValue("Path", envPath + ";" + Path.GetDirectoryName(exePath));
+                    pathKey?.SetValue("Path", envPath + ";" + System.IO.Path.GetDirectoryName(exePath));
                 }
                 MessageBox.Show(host, "CLI installed: `michaelclip` is now on PATH.", Brand.AppName);
             }
@@ -798,7 +811,7 @@ internal static class Views
                 MessageBox.Show(host, ex.Message, Brand.AppName);
             }
         };
-        installCliRow.Children.Add(installCliBtn);
+        AddRight(installCliRow, installCliBtn);
         root.Children.Add(installCliRow);
 
         var uninstallCliRow = SettingRow(L10n.UninstallCli);
@@ -821,7 +834,7 @@ internal static class Views
                 MessageBox.Show(host, ex.Message, Brand.AppName);
             }
         };
-        uninstallCliRow.Children.Add(uninstallCliBtn);
+        AddRight(uninstallCliRow, uninstallCliBtn);
         root.Children.Add(uninstallCliRow);
 
         // ---- Support ----
@@ -834,7 +847,7 @@ internal static class Views
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center
         };
-        alipayRow.Children.Add(alipayText);
+        AddRight(alipayRow, alipayText);
         root.Children.Add(alipayRow);
 
         scroll.Content = root;
@@ -928,6 +941,42 @@ internal static class Views
         return root;
     }
 
+    /// Row container for the pasteboard list: full-width, no chrome, and a
+    /// soft PrimaryContainer highlight when selected (macOS card look).
+    private static Style ListItemStyle()
+    {
+        var style = new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0)));
+
+        var template = new ControlTemplate(typeof(ListBoxItem));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.Name = "Bd";
+        border.SetBinding(Border.BackgroundProperty,
+            new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        border.SetValue(Border.PaddingProperty, new Thickness(0));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        border.AppendChild(presenter);
+        template.VisualTree = border;
+
+        var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Control.BackgroundProperty,
+            Application.Current.Resources["PrimaryContainer"]));
+        template.Triggers.Add(selected);
+
+        var hover = new Trigger { Property = ListBoxItem.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Control.BackgroundProperty,
+            Application.Current.Resources["SurfaceVariant"]));
+        template.Triggers.Add(hover);
+
+        style.Setters.Add(new Setter(Control.TemplateProperty, template));
+        return style;
+    }
+
     private static Border Card() => new()
     {
         Background = (Brush)Application.Current.Resources["SurfaceContainer"],
@@ -945,20 +994,49 @@ internal static class Views
         Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
     };
 
+    /// A labelled settings row: text on the left, controls right-aligned.
+    /// Call sites add widgets through AddRight() so they always land in the
+    /// second column; a bare `row.Children.Add` would sit in column 0 and
+    /// paint the widget over the label.
     private static Grid SettingRow(string label)
     {
-        var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var grid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new TextBlock
         {
             Text = label,
             VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["OnSurface"]
         };
         Grid.SetColumn(text, 0);
         grid.Children.Add(text);
         return grid;
+    }
+
+    /// Adds a control to the right-hand column of a SettingRow, stacking
+    /// several controls horizontally when a row has more than one.
+    private static void AddRight(Grid row, UIElement control)
+    {
+        if (Grid.GetColumn(control) == 0)
+        {
+            Grid.SetColumn(control, 1);
+        }
+        var existing = row.Children.OfType<StackPanel>()
+            .FirstOrDefault(p => Grid.GetColumn(p) == 1 && p.Tag as string == "setting-content");
+        if (existing == null)
+        {
+            existing = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = "setting-content"
+            };
+            Grid.SetColumn(existing, 1);
+            row.Children.Add(existing);
+        }
+        existing.Children.Add(control);
     }
     /// Rebuilds the shortcut list. Called after every change so the displayed
     /// bindings always match the store.

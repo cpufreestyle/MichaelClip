@@ -90,7 +90,6 @@ public static class L10n
     public static string EnableUrlPreview => T("URL preview", "URL 预览");
 
     // Pasteboard
-    public static string PasteboardListening => T("Clipboard listening", "剪贴板监听");
     public static string PastePrimaryTypeOnly => T("Primary type only", "仅粘贴主类型");
     public static string MaxNonFilePasteSize => T("Max non-file paste size", "最大非文件粘贴大小");
     public static string Sound => T("Sound", "声音");
@@ -111,21 +110,6 @@ public static class L10n
     public static string ProxyHost => T("Proxy host", "代理主机");
     public static string ProxyPort => T("Proxy port", "代理端口");
 
-    // Shortcuts
-    public static string ShortcutKeys => T("Shortcut Keys", "快捷键");
-    public static string ShortcutKeysDesc => T("Global shortcuts", "全局快捷键");
-    public static string ShortcutNotSet => T("Not set", "未设置");
-    public static string ShortcutRecording => T("Press the new shortcut…", "按下新快捷键…");
-    public static string ShortcutResetDefault => T("Reset to default", "恢复默认");
-    public static string ShortcutResetAll => T("Reset all", "全部恢复默认");
-    public static string ShortcutHookError => T(
-        "The global shortcut listener could not start. Some security software blocks keyboard hooks.",
-        "全局快捷键监听启动失败。部分安全软件会拦截键盘钩子。");
-    public static string ShortcutClear => T("Clear", "清除");
-    public static string ShortcutModifierRequired => T(
-        "Include at least one of Ctrl, Alt, Shift or Command",
-        "至少包含 Ctrl、Alt、Shift 或 Command 之一");
-
     // CLI
     public static string InstallCli => T("Install CLI", "安装命令行工具");
     public static string UninstallCli => T("Uninstall CLI", "卸载命令行工具");
@@ -133,11 +117,7 @@ public static class L10n
     // Support
     public static string Alipay => T("Alipay", "支付宝");
 
-    // About
-    public static string AboutText => T(
-        $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}",
-        $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}");
-
+    public static string Version => T("Version", "版本");
 
     // Shortcut actions (mirror com.crosspaste.listener.DesktopShortcutKeys)
     public static string ActionPaste => T("Paste", "粘贴");

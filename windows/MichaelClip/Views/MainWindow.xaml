@@ -12,7 +12,8 @@
 
         <!-- Navigation layer. Mirrors MainWindowView.swift: 5 menu items,
              no branding block, selected row uses PrimaryContainer. -->
-        <Border Grid.Column="0" Background="{DynamicResource SurfaceBright}" Padding="6,14">
+        <Border Grid.Column="0" Background="{DynamicResource SurfaceBright}" Padding="6,14"
+                BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" x:Name="NavList">
                     <RadioButton x:Name="NavClipboard" GroupName="Nav" IsChecked="True"
