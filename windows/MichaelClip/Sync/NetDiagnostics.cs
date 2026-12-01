@@ -31,10 +31,11 @@ public static class NetDiagnostics
         49152, 49153, 49154, 49155, 49156
     };
 
-    /// Ports that belong to other services on a typical Mac/Windows host. Used
-    /// only as controls: if these answer while ours do not, the network is fine
-    /// and our app is being filtered.
-    private static readonly int[] ControlPorts = { 7000, 49152 };
+    /// Ports that belong to unrelated services, used as controls only: if these
+    /// answer while ours do not, the network path is fine. Deliberately NOT in
+    /// the 49152-49156 range — that is a MichaelClip fallback port on macOS, so
+    /// using it as a control would contradict our own candidate list.
+    private static readonly int[] ControlPorts = { 7000, 445 };
 
     public enum PortState
     {
@@ -125,8 +126,15 @@ public static class NetDiagnostics
         }
         catch (Exception)
         {
+            // Accepted the connection but never answered. On the ephemeral
+            // fallback ports this is the signature of a wedged listener: the
+            // kernel completes the handshake from the backlog while the app no
+            // longer reads. That is a known Mac-side failure mode, so say so
+            // instead of blaming "some other service".
             return new PortProbe(port, PortState.OtherService,
-                "端口开放但不应答 HTTP（被其他系统服务占用）");
+                port >= 49152
+                    ? "端口开着但不应答 HTTP —— 对方可能回退到这个端口且监听已卡死（重启对方应用可恢复）"
+                    : "端口开放但不应答 HTTP（被其他系统服务占用）");
         }
     }
 
@@ -182,6 +190,20 @@ public static class NetDiagnostics
             Line($"结论：找到 MichaelClip，端口 {mc.Port}。设备列表里没出现说明发现机制没走到，"
                + "点刷新或直接把该地址加入已配对设备。");
         }
+        else if (otherOnly > 0)
+        {
+            // A port in our own candidate range accepted TCP but stayed
+            // silent. Do not dismiss that as "some other service": on macOS
+            // the fallback port is exactly where a wedged listener shows up —
+            // the kernel completes the handshake from the backlog while the app
+            // no longer reads. Check this before the firewall branch, because
+            // both can look like "our ports do not answer".
+            var silent = results.First(r => r.State == PortState.OtherService);
+            Line($"结论：{silent.Port} 端口开着但不回应 —— 对方应用很可能在运行、只是监听卡死了"
+               + "（Mac 端已知问题）。先在对方 ⌘Q 完全退出再启动。");
+            Line($"     在对方终端跑 `lsof -nP -iTCP:{silent.Port} -sTCP:LISTEN`："
+               + "有输出就确认是它绑在这个端口。");
+        }
         else if (dropped > 0 && controlOpen > 0)
         {
             // The important case: the host answers on unrelated ports, so it is
@@ -198,10 +220,6 @@ public static class NetDiagnostics
             Line("  C) 改完 ⌘Q 完全退出应用再启动（只关窗口不算）；");
             Line("  D) 对方在终端跑 `lsof -nP -iTCP:13129 -sTCP:LISTEN` —— 有输出说明在监听，"
                + "那就只剩防火墙/权限这一层。");
-        }
-        else if (otherOnly > 0 && dropped == 0)
-        {
-            Line("结论：端口被其他系统服务占着，MichaelClip 没有监听。请先在对方启动应用。");
         }
         else if (dropped > 0 && refused == 0)
         {
