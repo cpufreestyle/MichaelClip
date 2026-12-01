@@ -1,0 +1,151 @@
+<Window x:Class="MichaelClip.Views.SearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/wpf/controls"
+        mc:Ignorable="d"
+        Title="Search"
+        Height="332" Width="560"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{DynamicResource PrimaryContainer}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{DynamicResource SurfaceVariant}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource Surface}" CornerRadius="16"
+            BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- header: magnifier + search field + X clear -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource SurfaceLowest}"
+                    Padding="20,16,20,16"
+                    CornerRadius="16,16,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="&#xE721;"
+                               FontFamily="Segoe MDL2 Assets" FontSize="14"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource OnSurfaceVariant}" />
+
+                    <TextBox Grid.Column="1" x:Name="SearchBox"
+                             VerticalAlignment="Center"
+                             Background="Transparent" BorderThickness="0"
+                             Padding="12,0,12,0" FontSize="14"
+                             Foreground="{DynamicResource OnSurface}">
+                        <TextBox.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8" />
+                            </Style>
+                        </TextBox.Resources>
+                    </TextBox>
+
+                    <Button Grid.Column="2" x:Name="ClearBtn"
+                            Content="&#xE74D;"
+                            FontFamily="Segoe MDL2 Assets" FontSize="12"
+                            Width="28" Height="28"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="{DynamicResource OnSurfaceVariant}"
+                            Cursor="Hand"
+                            ToolTip="清除搜索" />
+                </Grid>
+            </Border>
+
+            <!-- results list -->
+            <ListBox Grid.Row="1" x:Name="ResultsList"
+                     Background="Transparent" BorderThickness="0"
+                     Margin="0"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource SurfaceContainer}"
+                                CornerRadius="10" Padding="14,12"
+                                Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Width="24" Height="24"
+                                        CornerRadius="6"
+                                        Background="{Binding TypeColor}"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding TypeIcon}"
+                                               FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                               Foreground="{DynamicResource OnPrimary}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="{Binding Text}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource OnSurface}"
+                                               FontSize="13" />
+                                    <TextBlock Text="{Binding Meta}"
+                                               Style="{DynamicResource Muted}"
+                                               FontSize="10"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+
+                                <TextBlock Grid.Column="2" Text="{Binding Time}"
+                                           Style="{DynamicResource Muted}"
+                                           FontSize="10"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,12,0" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+    </Border>
+</Window>

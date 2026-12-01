@@ -1,6 +1,7 @@
 using System.Windows;
 using MichaelClip.Models;
 using MichaelClip.Sync;
+using MichaelClip.Views;
 
 namespace MichaelClip.Services;
 
@@ -18,6 +19,11 @@ public sealed class ShortcutActions
     /// The window the window-related actions operate on. Set when the main
     /// window is created so the actions can show, hide and focus it.
     public Window? MainWindow { get; set; }
+
+    /// The global search window, created lazily.
+    private SearchWindow? searchWindow;
+    public SearchWindow SearchWindow =>
+        searchWindow ??= new SearchWindow();
 
     public void Run(string action)
     {
@@ -90,19 +96,18 @@ public sealed class ShortcutActions
         });
     }
 
-    /// Shows the main window with the search box focused, which is what
-    /// CrossPaste's show_search does: the user can start typing immediately.
+    /// Opens the global search window, mirroring macOS SearchWindowView.
     private void ShowSearch()
     {
-        ShowMain();
-        var window = MainWindow;
-        window?.Dispatcher.Invoke(() =>
+        var sw = SearchWindow;
+        if (!sw.IsVisible)
         {
-            if (window is Views.MainWindow main)
-            {
-                main.FocusSearch();
-            }
-        });
+            sw.ShowSearch();
+        }
+        else
+        {
+            sw.HideSearch();
+        }
     }
 
     private void HideWindow()

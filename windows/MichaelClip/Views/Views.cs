@@ -64,14 +64,47 @@ internal static class Views
             FontSize = 14,
             Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
         };
+        // X clear button – mirrors SwiftUI xmark.circle.fill
+        var clearBtn = new Button
+        {
+            Content = "\uE74D",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 12,
+            Width = 28,
+            Height = 28,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            Cursor = Cursors.Hand,
+            ToolTip = L10n.ClearSearch
+        };
+        clearBtn.Click += (_, _) =>
+        {
+            search.Text = "";
+            search.Focus();
+        };
+        search.TextChanged += (_, _) =>
+        {
+            UpdateHint();
+            clearBtn.Visibility = string.IsNullOrEmpty(search.Text)
+                ? Visibility.Collapsed : Visibility.Visible;
+            host.ApplyFilter(search.Text);
+        };
+
         var searchHost = new Grid();
+        searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        searchHost.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(search, 0);
+        Grid.SetColumn(clearBtn, 1);
         searchHost.Children.Add(search);
+        searchHost.Children.Add(clearBtn);
         searchHost.Children.Add(hint);
         void UpdateHint() => hint.Visibility = string.IsNullOrEmpty(search.Text)
             ? Visibility.Visible : Visibility.Collapsed;
         search.GotFocus += (_, _) => hint.Visibility = Visibility.Collapsed;
         search.LostFocus += (_, _) => UpdateHint();
-        search.TextChanged += (_, _) => { UpdateHint(); host.ApplyFilter(search.Text); };
         Grid.SetColumn(searchHost, 1);
         hg.Children.Add(searchHost);
 
@@ -183,9 +216,9 @@ internal static class Views
         };
         list.SelectionChanged += (_, _) =>
         {
-            if (list.SelectedItem is PasteData data)
+            if (list.SelectedItem is PasteCardVm vm)
             {
-                Clipboard.SetText(data.Item.Text ?? "");
+                Clipboard.SetText(vm.Data.Item.Text ?? "");
                 host.FlashCopy();
             }
         };
@@ -226,6 +259,43 @@ internal static class Views
     {
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var root = new StackPanel();
+
+        // ---- header: device title + server status + refresh ----
+        var header = new Grid { Margin = new Thickness(20, 16, 20, 0) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        left.Children.Add(new TextBlock
+        {
+            Text = L10n.DevicesTab,
+            FontSize = 20,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)Application.Current.Resources["OnSurface"],
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var statusDot = new Ellipse { Width = 8, Height = 8, Fill = (Brush)Application.Current.Resources["Success"] };
+        var statusText = new TextBlock
+        {
+            Text = $"{L10n.ServerListening} {SyncServer.Shared.Port}",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        left.Children.Add(statusDot);
+        left.Children.Add(statusText);
+
+        var refreshBtn = new Button { Content = "\uE72C", FontFamily = new FontFamily("Segoe MDL2 Assets"), Width = 36, Height = 36 };
+        refreshBtn.Click += (_, _) => host.ReloadDevices();
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(refreshBtn, 1);
+        header.Children.Add(left);
+        header.Children.Add(refreshBtn);
+        root.Children.Add(header);
+
+        var divider = new Border { Height = 1, Background = (Brush)Application.Current.Resources["OutlineVariant"], Margin = new Thickness(20, 12, 20, 0) };
+        root.Children.Add(divider);
 
         // Local pairing code card
         var codeCard = Card();
@@ -336,8 +406,9 @@ internal static class Views
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var root = new StackPanel();
 
-        // Appearance
+        // ---- Appearance ----
         root.Children.Add(Section(L10n.Appearance));
+
         var themeRow = SettingRow(L10n.Theme);
         var themeCombo = new ComboBox
         {
@@ -373,55 +444,209 @@ internal static class Views
         langRow.Children.Add(langCombo);
         root.Children.Add(langRow);
 
-        // Sync
-        root.Children.Add(Section(L10n.Sync));
-
-        var relayRow = SettingRow(L10n.EnableRelay);
-        var relayToggle = new CheckBox
+        var searchHeightRow = SettingRow(L10n.SearchWindowHeight);
+        var searchHeight = SettingsStore.GetInt("searchWindowHeight", 332);
+        var searchHeightSlider = new Slider
         {
-            IsChecked = SettingsStore.GetBool("enableRelay", true),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        relayToggle.Checked += (_, _) => SettingsStore.Set("enableRelay", true);
-        relayToggle.Unchecked += (_, _) => SettingsStore.Set("enableRelay", false);
-        relayRow.Children.Add(relayToggle);
-        root.Children.Add(relayRow);
-
-        var ctxMenuRow = SettingRow(L10n.Current == Language.Chinese ? "系统右键菜单「通过 MichaelClip 发送」" : "Explorer Context Menu (Send via MichaelClip)");
-        var ctxMenuBtn = new Button
-        {
-            Content = L10n.Current == Language.Chinese ? "注册右键菜单" : "Register Menu",
+            Minimum = 200,
+            Maximum = 420,
+            Value = searchHeight,
+            IsSnapToTickEnabled = true,
+            TickFrequency = 10,
+            Width = 200,
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        ctxMenuBtn.Click += (_, _) =>
+        var searchHeightText = new TextBlock
         {
-            try
-            {
-                var exePath = Environment.ProcessPath ?? "MichaelClip.exe";
-                using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\*\shell\MichaelClip");
-                key?.SetValue("", L10n.Current == Language.Chinese ? "通过 MichaelClip 隔空投送" : "Send via MichaelClip");
-                using var cmd = key?.CreateSubKey("command");
-                cmd?.SetValue("", $"\"{exePath}\" --send \"%1\"");
-                MessageBox.Show(host, L10n.Current == Language.Chinese ? "右键菜单注册成功！" : "Context menu registered!", Brand.AppName);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(host, ex.Message, Brand.AppName);
-            }
+            Text = searchHeight.ToString(),
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
         };
-        ctxMenuRow.Children.Add(ctxMenuBtn);
-        root.Children.Add(ctxMenuRow);
+        searchHeightSlider.ValueChanged += (_, e) =>
+        {
+            var v = (int)e.NewValue;
+            searchHeightText.Text = v.ToString();
+            SettingsStore.Set("searchWindowHeight", v);
+        };
+        searchHeightRow.Children.Add(searchHeightSlider);
+        searchHeightRow.Children.Add(searchHeightText);
+        root.Children.Add(searchHeightRow);
 
-        var captureRow = SettingRow(L10n.EnableCapture);
-        var captureToggle = new CheckBox
+        var urlPreviewRow = SettingRow(L10n.EnableUrlPreview);
+        var urlPreviewToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("enableUrlPreview", false),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        urlPreviewToggle.Checked += (_, _) => SettingsStore.Set("enableUrlPreview", true);
+        urlPreviewToggle.Unchecked += (_, _) => SettingsStore.Set("enableUrlPreview", false);
+        urlPreviewRow.Children.Add(urlPreviewToggle);
+        root.Children.Add(urlPreviewRow);
+
+        // ---- Pasteboard ----
+        root.Children.Add(Section(L10n.PasteboardSection));
+
+        var pasteListenRow = SettingRow(L10n.PasteboardListening);
+        var pasteListenToggle = new CheckBox
         {
             IsChecked = Services.ClipboardService.Shared.IsEnabled,
             VerticalAlignment = VerticalAlignment.Center
         };
-        captureToggle.Checked += (_, _) => Services.ClipboardService.Shared.IsEnabled = true;
-        captureToggle.Unchecked += (_, _) => Services.ClipboardService.Shared.IsEnabled = false;
-        captureRow.Children.Add(captureToggle);
-        root.Children.Add(captureRow);
+        pasteListenToggle.Checked += (_, _) => Services.ClipboardService.Shared.IsEnabled = true;
+        pasteListenToggle.Unchecked += (_, _) => Services.ClipboardService.Shared.IsEnabled = false;
+        pasteListenRow.Children.Add(pasteListenToggle);
+        root.Children.Add(pasteListenRow);
+
+        var pastePrimaryRow = SettingRow(L10n.PastePrimaryTypeOnly);
+        var pastePrimaryToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("pastePrimaryTypeOnly", false),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        pastePrimaryToggle.Checked += (_, _) => SettingsStore.Set("pastePrimaryTypeOnly", true);
+        pastePrimaryToggle.Unchecked += (_, _) => SettingsStore.Set("pastePrimaryTypeOnly", false);
+        pastePrimaryRow.Children.Add(pastePrimaryToggle);
+        root.Children.Add(pastePrimaryRow);
+
+        var maxPasteRow = SettingRow(L10n.MaxNonFilePasteSize);
+        var maxPasteSlider = new Slider
+        {
+            Minimum = 1,
+            Maximum = 64,
+            Value = SettingsStore.GetInt("maxNonFilePasteSize", 16),
+            IsSnapToTickEnabled = true,
+            TickFrequency = 1,
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var maxPasteText = new TextBlock
+        {
+            Text = $"{SettingsStore.GetInt("maxNonFilePasteSize", 16)} MB",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        maxPasteSlider.ValueChanged += (_, e) =>
+        {
+            var v = (int)e.NewValue;
+            maxPasteText.Text = $"{v} MB";
+            SettingsStore.Set("maxNonFilePasteSize", v);
+        };
+        maxPasteRow.Children.Add(maxPasteSlider);
+        maxPasteRow.Children.Add(maxPasteText);
+        root.Children.Add(maxPasteRow);
+
+        var soundRow = SettingRow(L10n.Sound);
+        var soundToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("pasteSound", false),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        soundToggle.Checked += (_, _) => SettingsStore.Set("pasteSound", true);
+        soundToggle.Unchecked += (_, _) => SettingsStore.Set("pasteSound", false);
+        soundRow.Children.Add(soundToggle);
+        root.Children.Add(soundRow);
+
+        var syncTextRow = SettingRow(L10n.SyncText);
+        var syncTextToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("syncText", true),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        syncTextToggle.Checked += (_, _) => SettingsStore.Set("syncText", true);
+        syncTextToggle.Unchecked += (_, _) => SettingsStore.Set("syncText", false);
+        syncTextRow.Children.Add(syncTextToggle);
+        root.Children.Add(syncTextRow);
+
+        // ---- Storage ----
+        root.Children.Add(Section(L10n.StorageSection));
+
+        var storagePathRow = SettingRow(L10n.StoragePath);
+        var storagePathText = new TextBlock
+        {
+            Text = SettingsStore.ResolveDirectory(),
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        storagePathRow.Children.Add(storagePathText);
+        root.Children.Add(storagePathRow);
+
+        var maxStorageRow = SettingRow(L10n.MaxStorage);
+        var maxStorageSlider = new Slider
+        {
+            Minimum = 100,
+            Maximum = 10000,
+            Value = SettingsStore.GetInt("maxStorageMB", 2000),
+            IsSnapToTickEnabled = true,
+            TickFrequency = 100,
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var maxStorageText = new TextBlock
+        {
+            Text = $"{SettingsStore.GetInt("maxStorageMB", 2000)} MB",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        maxStorageSlider.ValueChanged += (_, e) =>
+        {
+            var v = (int)e.NewValue;
+            maxStorageText.Text = $"{v} MB";
+            SettingsStore.Set("maxStorageMB", v);
+        };
+        maxStorageRow.Children.Add(maxStorageSlider);
+        maxStorageRow.Children.Add(maxStorageText);
+        root.Children.Add(maxStorageRow);
+
+        var expireRow = SettingRow(L10n.ExpireCleanup);
+        var expireToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("expireCleanup", true),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        expireToggle.Checked += (_, _) => SettingsStore.Set("expireCleanup", true);
+        expireToggle.Unchecked += (_, _) => SettingsStore.Set("expireCleanup", false);
+        expireRow.Children.Add(expireToggle);
+        root.Children.Add(expireRow);
+
+        var cleanupPctRow = SettingRow(L10n.CleanupPercent);
+        var cleanupPctSlider = new Slider
+        {
+            Minimum = 10,
+            Maximum = 90,
+            Value = SettingsStore.GetInt("cleanupPercent", 30),
+            IsSnapToTickEnabled = true,
+            TickFrequency = 10,
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var cleanupPctText = new TextBlock
+        {
+            Text = $"{SettingsStore.GetInt("cleanupPercent", 30)}%",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        cleanupPctSlider.ValueChanged += (_, e) =>
+        {
+            var v = (int)e.NewValue;
+            cleanupPctText.Text = $"{v}%";
+            SettingsStore.Set("cleanupPercent", v);
+        };
+        cleanupPctRow.Children.Add(cleanupPctSlider);
+        cleanupPctRow.Children.Add(cleanupPctText);
+        root.Children.Add(cleanupPctRow);
+
+        // ---- Network ----
+        root.Children.Add(Section(L10n.NetworkSection));
 
         var portRow = SettingRow(L10n.SyncPort);
         portRow.Children.Add(new TextBlock
@@ -431,7 +656,76 @@ internal static class Views
         });
         root.Children.Add(portRow);
 
-        // Shortcut keys
+        var discoveryRow = SettingRow(L10n.Discovery);
+        var discoveryToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("discovery", true),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        discoveryToggle.Checked += (_, _) => SettingsStore.Set("discovery", true);
+        discoveryToggle.Unchecked += (_, _) => SettingsStore.Set("discovery", false);
+        discoveryRow.Children.Add(discoveryToggle);
+        root.Children.Add(discoveryRow);
+
+        var encryptRow = SettingRow(L10n.EncryptedSync);
+        var encryptToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("encryptedSync", true),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        encryptToggle.Checked += (_, _) => SettingsStore.Set("encryptedSync", true);
+        encryptToggle.Unchecked += (_, _) => SettingsStore.Set("encryptedSync", false);
+        encryptRow.Children.Add(encryptToggle);
+        root.Children.Add(encryptRow);
+
+        var blacklistRow = SettingRow(L10n.Blacklist);
+        var blacklistText = new TextBox
+        {
+            Text = SettingsStore.GetString("blacklist", ""),
+            Width = 200,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        blacklistText.TextChanged += (_, _) => SettingsStore.Set("blacklist", blacklistText.Text);
+        blacklistRow.Children.Add(blacklistText);
+        root.Children.Add(blacklistRow);
+
+        var proxyRow = SettingRow(L10n.ManualProxy);
+        var proxyToggle = new CheckBox
+        {
+            IsChecked = SettingsStore.GetBool("manualProxy", false),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        proxyToggle.Checked += (_, _) => SettingsStore.Set("manualProxy", true);
+        proxyToggle.Unchecked += (_, _) => SettingsStore.Set("manualProxy", false);
+        proxyRow.Children.Add(proxyToggle);
+        root.Children.Add(proxyRow);
+
+        var proxyHostRow = SettingRow(L10n.ProxyHost);
+        var proxyHostText = new TextBox
+        {
+            Text = SettingsStore.GetString("proxyHost", ""),
+            Width = 120,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        proxyHostText.TextChanged += (_, _) => SettingsStore.Set("proxyHost", proxyHostText.Text);
+        proxyHostRow.Children.Add(proxyHostText);
+        root.Children.Add(proxyHostRow);
+
+        var proxyPortRow = SettingRow(L10n.ProxyPort);
+        var proxyPortText = new TextBox
+        {
+            Text = SettingsStore.GetInt("proxyPort", 1082).ToString(),
+            Width = 80,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        proxyPortText.TextChanged += (_, _) =>
+        {
+            if (int.TryParse(proxyPortText.Text, out var p)) SettingsStore.Set("proxyPort", p);
+        };
+        proxyPortRow.Children.Add(proxyPortText);
+        root.Children.Add(proxyPortRow);
+
+        // ---- Shortcut keys ----
         root.Children.Add(Section(L10n.ShortcutKeys));
         root.Children.Add(new TextBlock
         {
@@ -473,6 +767,75 @@ internal static class Views
             RebuildShortcutRows(host, shortcutRows);
         };
         root.Children.Add(resetAll);
+
+        // ---- CLI tool ----
+        root.Children.Add(Section(L10n.CliSection));
+        var installCliRow = SettingRow(L10n.InstallCli);
+        var installCliBtn = new Button
+        {
+            Content = L10n.InstallCli,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        installCliBtn.Click += (_, _) =>
+        {
+            try
+            {
+                var exePath = Environment.ProcessPath ?? "MichaelClip.exe";
+                using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\App Paths\MichaelClip.exe");
+                key?.SetValue("", exePath);
+                using var pathKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                    @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", true);
+                var envPath = pathKey?.GetValue("Path") as string ?? "";
+                if (!envPath.Split(';').Contains(Path.GetDirectoryName(exePath)!, StringComparer.OrdinalIgnoreCase))
+                {
+                    pathKey?.SetValue("Path", envPath + ";" + Path.GetDirectoryName(exePath));
+                }
+                MessageBox.Show(host, "CLI installed: `michaelclip` is now on PATH.", Brand.AppName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(host, ex.Message, Brand.AppName);
+            }
+        };
+        installCliRow.Children.Add(installCliBtn);
+        root.Children.Add(installCliRow);
+
+        var uninstallCliRow = SettingRow(L10n.UninstallCli);
+        var uninstallCliBtn = new Button
+        {
+            Content = L10n.UninstallCli,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        uninstallCliBtn.Click += (_, _) =>
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\App Paths", true);
+                key?.DeleteSubKeyTree("MichaelClip.exe", false);
+                MessageBox.Show(host, "CLI uninstalled.", Brand.AppName);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(host, ex.Message, Brand.AppName);
+            }
+        };
+        uninstallCliRow.Children.Add(uninstallCliBtn);
+        root.Children.Add(uninstallCliRow);
+
+        // ---- Support ----
+        root.Children.Add(Section(L10n.SupportSection));
+        var alipayRow = SettingRow(L10n.Alipay);
+        var alipayText = new TextBlock
+        {
+            Text = "支付宝收款码",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        alipayRow.Children.Add(alipayText);
+        root.Children.Add(alipayRow);
 
         scroll.Content = root;
         return scroll;

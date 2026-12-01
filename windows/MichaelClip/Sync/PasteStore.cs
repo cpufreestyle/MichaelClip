@@ -64,6 +64,20 @@ public sealed class PasteStore
         lock (gate) return items.ToList();
     }
 
+    public void Remove(long id)
+    {
+        lock (gate)
+        {
+            var idx = items.FindIndex(p => p.Id == id);
+            if (idx < 0) return;
+            items.RemoveAt(idx);
+            Items.Clear();
+            Items.AddRange(items);
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     public void Clear()
     {
         lock (gate)

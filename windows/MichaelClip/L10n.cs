@@ -40,6 +40,12 @@ public static class L10n
     public static string Copy => T("Copy", "复制");
     public static string Copied => T("Copied", "已复制");
     public static string ClearAll => T("Clear all", "清空");
+    public static string CopyPaste => T("Copy", "复制");
+    public static string DeletePaste => T("Delete", "删除");
+    public static string FavoritePaste => T("Favorite", "收藏");
+    public static string ClearSearch => T("Clear search", "清除搜索");
+    public static string ServerListening => T("Listening", "监听中");
+    public static string Online => T("Online", "在线");
 
     // Devices screen
     public static string LocalPairingCode => T("This device's pairing code", "本机配对码");
@@ -65,18 +71,72 @@ public static class L10n
     public static string PortNotReady => T("Peer's sync port is not ready yet. Wait for discovery to finish and try again.", "对方同步端口尚未解析完成，请稍候重试。");
     public static string Forget => T("Forget", "忘记此设备");
 
-    // Settings
+    // Settings sections
     public static string Appearance => T("Appearance", "外观");
+    public static string PasteboardSection => T("Pasteboard", "粘贴板");
+    public static string StorageSection => T("Storage", "存储");
+    public static string NetworkSection => T("Network", "网络");
+    public static string ShortcutSection => T("Shortcut Keys", "快捷键");
+    public static string CliSection => T("CLI Tool", "命令行工具");
+    public static string SupportSection => T("Support", "支持");
+
+    // Appearance
     public static string Theme => T("Theme", "主题");
     public static string ThemeSystem => T("System", "跟随系统");
     public static string ThemeLight => T("Light", "浅色");
     public static string ThemeDark => T("Dark", "深色");
     public static string LanguageSetting => T("Language", "语言");
-    public static string Sync => T("Sync", "同步");
-    public static string EnableRelay => T("Write received items to clipboard", "收到内容自动写入剪贴板");
-    public static string EnableCapture => T("Watch the clipboard", "监听剪贴板");
+    public static string SearchWindowHeight => T("Search window height", "搜索窗口高度");
+    public static string EnableUrlPreview => T("URL preview", "URL 预览");
+
+    // Pasteboard
+    public static string PasteboardListening => T("Clipboard listening", "剪贴板监听");
+    public static string PastePrimaryTypeOnly => T("Primary type only", "仅粘贴主类型");
+    public static string MaxNonFilePasteSize => T("Max non-file paste size", "最大非文件粘贴大小");
+    public static string Sound => T("Sound", "声音");
+    public static string SyncText => T("Sync text", "同步文本");
+
+    // Storage
+    public static string StoragePath => T("Storage path", "存储路径");
+    public static string MaxStorage => T("Max storage", "最大存储");
+    public static string ExpireCleanup => T("Expire cleanup", "过期清理");
+    public static string CleanupPercent => T("Cleanup percent", "清理百分比");
+
+    // Network
     public static string SyncPort => T("Sync port", "同步端口");
-    public static string Version => T("Version", "版本");
+    public static string Discovery => T("Discovery", "局域网发现");
+    public static string EncryptedSync => T("Encrypted sync", "加密同步");
+    public static string Blacklist => T("Blacklist", "黑名单");
+    public static string ManualProxy => T("Manual proxy", "手动代理");
+    public static string ProxyHost => T("Proxy host", "代理主机");
+    public static string ProxyPort => T("Proxy port", "代理端口");
+
+    // Shortcuts
+    public static string ShortcutKeys => T("Shortcut Keys", "快捷键");
+    public static string ShortcutKeysDesc => T("Global shortcuts", "全局快捷键");
+    public static string ShortcutNotSet => T("Not set", "未设置");
+    public static string ShortcutRecording => T("Press the new shortcut…", "按下新快捷键…");
+    public static string ShortcutResetDefault => T("Reset to default", "恢复默认");
+    public static string ShortcutResetAll => T("Reset all", "全部恢复默认");
+    public static string ShortcutHookError => T(
+        "The global shortcut listener could not start. Some security software blocks keyboard hooks.",
+        "全局快捷键监听启动失败。部分安全软件会拦截键盘钩子。");
+    public static string ShortcutClear => T("Clear", "清除");
+    public static string ShortcutModifierRequired => T(
+        "Include at least one of Ctrl, Alt, Shift or Command",
+        "至少包含 Ctrl、Alt、Shift 或 Command 之一");
+
+    // CLI
+    public static string InstallCli => T("Install CLI", "安装命令行工具");
+    public static string UninstallCli => T("Uninstall CLI", "卸载命令行工具");
+
+    // Support
+    public static string Alipay => T("Alipay", "支付宝");
+
+    // About
+    public static string AboutText => T(
+        $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}",
+        $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}");
 
 
     // Shortcut actions (mirror com.crosspaste.listener.DesktopShortcutKeys)

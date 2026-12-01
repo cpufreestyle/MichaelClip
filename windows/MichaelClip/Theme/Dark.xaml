@@ -3,21 +3,18 @@
     <!-- Mirrors the dark tokens in macos/MichaelClip/Theme/ColorTokens.swift.
          Neutral greys, not tinted: the macOS build uses the CrossPaste palette
          recovered from the 2.2.0 bytecode, so both platforms stay identical. -->
-    <Color x:Key="PrimaryColor">#FF60A5FA</Color>
-    <Color x:Key="OnPrimaryColor">#FF1E3A5F</Color>
-    <Color x:Key="PrimaryContainerColor">#FF1E3A8A</Color>
-    <Color x:Key="OnPrimaryContainerColor">#FFDBEAFE</Color>
-    <Color x:Key="SecondaryColor">#FF818CF8</Color>
-    <Color x:Key="TertiaryColor">#FFF472B6</Color>
+
+    <!-- Core surface -->
     <Color x:Key="SurfaceColor">#FF0A0A0A</Color>
     <Color x:Key="OnSurfaceColor">#FFFAFAFA</Color>
     <Color x:Key="SurfaceVariantColor">#FF374151</Color>
     <Color x:Key="OnSurfaceVariantColor">#FF9CA3AF</Color>
-    <Color x:Key="OutlineColor">#FF6B7280</Color>
-    <Color x:Key="OutlineVariantColor">#FF374151</Color>
-    <Color x:Key="ErrorColor">#FFF87171</Color>
-    <Color x:Key="SuccessColor">#FF22C55E</Color>
-    <Color x:Key="WarningColor">#FFFBBF24</Color>
+
+    <!-- Background -->
+    <Color x:Key="BackgroundColor">#FF0A0A0A</Color>
+    <Color x:Key="OnBackgroundColor">#FFFAFAFA</Color>
+
+    <!-- Surface elevation -->
     <Color x:Key="SurfaceLowestColor">#FF050505</Color>
     <Color x:Key="SurfaceLowColor">#FF111111</Color>
     <Color x:Key="SurfaceContainerColor">#FF171717</Color>
@@ -25,21 +22,103 @@
     <Color x:Key="SurfaceContainerHighestColor">#FF2A2A2A</Color>
     <Color x:Key="SurfaceBrightColor">#FF374151</Color>
 
+    <!-- Outline -->
+    <Color x:Key="OutlineColor">#FF6B7280</Color>
+    <Color x:Key="OutlineVariantColor">#FF374151</Color>
+
+    <!-- Primary -->
+    <Color x:Key="PrimaryColor">#FF60A5FA</Color>
+    <Color x:Key="OnPrimaryColor">#FF1E3A5F</Color>
+    <Color x:Key="PrimaryContainerColor">#FF1E3A8A</Color>
+    <Color x:Key="OnPrimaryContainerColor">#FFDBEAFE</Color>
+
+    <!-- Secondary -->
+    <Color x:Key="SecondaryColor">#FF818CF8</Color>
+    <Color x:Key="OnSecondaryColor">#FF3730A3</Color>
+    <Color x:Key="SecondaryContainerColor">#FF4338CA</Color>
+    <Color x:Key="OnSecondaryContainerColor">#FFE0E7FF</Color>
+
+    <!-- Tertiary -->
+    <Color x:Key="TertiaryColor">#FFF472B6</Color>
+    <Color x:Key="OnTertiaryColor">#FF831843</Color>
+    <Color x:Key="TertiaryContainerColor">#FF7E22CE</Color>
+    <Color x:Key="OnTertiaryContainerColor">#FFFCE7F3</Color>
+
+    <!-- Error -->
+    <Color x:Key="ErrorColor">#FFF87171</Color>
+    <Color x:Key="OnErrorColor">#FF7F1D1D</Color>
+    <Color x:Key="ErrorContainerColor">#FF7F1D1D</Color>
+    <Color x:Key="OnErrorContainerColor">#FFFEE2E2</Color>
+
+    <!-- Success -->
+    <Color x:Key="SuccessColor">#FF22C55E</Color>
+    <Color x:Key="OnSuccessColor">#FF052E16</Color>
+    <Color x:Key="SuccessContainerColor">#FF0A2818</Color>
+    <Color x:Key="OnSuccessContainerColor">#FFDCFCE7</Color>
+
+    <!-- Warning -->
+    <Color x:Key="WarningColor">#FFFBBF24</Color>
+    <Color x:Key="OnWarningColor">#FF713F12</Color>
+    <Color x:Key="WarningContainerColor">#FF7C3AED</Color>
+    <Color x:Key="OnWarningContainerColor">#FFFEF3C7</Color>
+
+    <!-- Info -->
+    <Color x:Key="InfoColor">#FF60A5FA</Color>
+    <Color x:Key="OnInfoColor">#FF1E3A5F</Color>
+    <Color x:Key="InfoContainerColor">#FF1E3A8A</Color>
+    <Color x:Key="OnInfoContainerColor">#FFEFF6FF</Color>
+
+    <!-- Neutral -->
+    <Color x:Key="NeutralColor">#FF9CA3AF</Color>
+    <Color x:Key="OnNeutralColor">#FF1F2937</Color>
+    <Color x:Key="NeutralContainerColor">#FF374151</Color>
+    <Color x:Key="OnNeutralContainerColor">#FFF9FAFB</Color>
+
+    <!-- Scrim -->
+    <Color x:Key="ScrimColor">#FF000000</Color>
+
+    <!-- Brushes -->
     <SolidColorBrush x:Key="Primary" Color="{StaticResource PrimaryColor}" />
     <SolidColorBrush x:Key="OnPrimary" Color="{StaticResource OnPrimaryColor}" />
     <SolidColorBrush x:Key="PrimaryContainer" Color="{StaticResource PrimaryContainerColor}" />
     <SolidColorBrush x:Key="OnPrimaryContainer" Color="{StaticResource OnPrimaryContainerColor}" />
     <SolidColorBrush x:Key="Secondary" Color="{StaticResource SecondaryColor}" />
+    <SolidColorBrush x:Key="OnSecondary" Color="{StaticResource OnSecondaryColor}" />
+    <SolidColorBrush x:Key="SecondaryContainer" Color="{StaticResource SecondaryContainerColor}" />
+    <SolidColorBrush x:Key="OnSecondaryContainer" Color="{StaticResource OnSecondaryContainerColor}" />
     <SolidColorBrush x:Key="Tertiary" Color="{StaticResource TertiaryColor}" />
+    <SolidColorBrush x:Key="OnTertiary" Color="{StaticResource OnTertiaryColor}" />
+    <SolidColorBrush x:Key="TertiaryContainer" Color="{StaticResource TertiaryContainerColor}" />
+    <SolidColorBrush x:Key="OnTertiaryContainer" Color="{StaticResource OnTertiaryContainerColor}" />
     <SolidColorBrush x:Key="Surface" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="OnSurface" Color="{StaticResource OnSurfaceColor}" />
+    <SolidColorBrush x:Key="Background" Color="{StaticResource BackgroundColor}" />
+    <SolidColorBrush x:Key="OnBackground" Color="{StaticResource OnBackgroundColor}" />
     <SolidColorBrush x:Key="SurfaceVariant" Color="{StaticResource SurfaceVariantColor}" />
     <SolidColorBrush x:Key="OnSurfaceVariant" Color="{StaticResource OnSurfaceVariantColor}" />
     <SolidColorBrush x:Key="Outline" Color="{StaticResource OutlineColor}" />
     <SolidColorBrush x:Key="OutlineVariant" Color="{StaticResource OutlineVariantColor}" />
     <SolidColorBrush x:Key="Error" Color="{StaticResource ErrorColor}" />
+    <SolidColorBrush x:Key="OnError" Color="{StaticResource OnErrorColor}" />
+    <SolidColorBrush x:Key="ErrorContainer" Color="{StaticResource ErrorContainerColor}" />
+    <SolidColorBrush x:Key="OnErrorContainer" Color="{StaticResource OnErrorContainerColor}" />
     <SolidColorBrush x:Key="Success" Color="{StaticResource SuccessColor}" />
+    <SolidColorBrush x:Key="OnSuccess" Color="{StaticResource OnSuccessColor}" />
+    <SolidColorBrush x:Key="SuccessContainer" Color="{StaticResource SuccessContainerColor}" />
+    <SolidColorBrush x:Key="OnSuccessContainer" Color="{StaticResource OnSuccessContainerColor}" />
     <SolidColorBrush x:Key="Warning" Color="{StaticResource WarningColor}" />
+    <SolidColorBrush x:Key="OnWarning" Color="{StaticResource OnWarningColor}" />
+    <SolidColorBrush x:Key="WarningContainer" Color="{StaticResource WarningContainerColor}" />
+    <SolidColorBrush x:Key="OnWarningContainer" Color="{StaticResource OnWarningContainerColor}" />
+    <SolidColorBrush x:Key="Info" Color="{StaticResource InfoColor}" />
+    <SolidColorBrush x:Key="OnInfo" Color="{StaticResource OnInfoColor}" />
+    <SolidColorBrush x:Key="InfoContainer" Color="{StaticResource InfoContainerColor}" />
+    <SolidColorBrush x:Key="OnInfoContainer" Color="{StaticResource OnInfoContainerColor}" />
+    <SolidColorBrush x:Key="Neutral" Color="{StaticResource NeutralColor}" />
+    <SolidColorBrush x:Key="OnNeutral" Color="{StaticResource OnNeutralColor}" />
+    <SolidColorBrush x:Key="NeutralContainer" Color="{StaticResource NeutralContainerColor}" />
+    <SolidColorBrush x:Key="OnNeutralContainer" Color="{StaticResource OnNeutralContainerColor}" />
+    <SolidColorBrush x:Key="Scrim" Color="{StaticResource ScrimColor}" />
     <SolidColorBrush x:Key="SurfaceLowest" Color="{StaticResource SurfaceLowestColor}" />
     <SolidColorBrush x:Key="SurfaceLow" Color="{StaticResource SurfaceLowColor}" />
     <SolidColorBrush x:Key="SurfaceContainer" Color="{StaticResource SurfaceContainerColor}" />

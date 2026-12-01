@@ -141,7 +141,7 @@ public partial class MainWindow : Window
 
         // The store is a plain list, so refresh the view whenever it changes
         // rather than relying on collection-change notifications.
-        view.Source = PasteStore.Shared.Items;
+        view.Source = PasteStore.Shared.Items.Select(p => new PasteCardVm(p)).ToList();
         view.View.Filter = _ => true;
         ClipboardList.ItemsSource = view.View;
         view.View.Refresh();
@@ -172,7 +172,8 @@ public partial class MainWindow : Window
 
         view.View.Filter = obj =>
         {
-            if (obj is not PasteData data) return false;
+            if (obj is not PasteCardVm vm) return false;
+            var data = vm.Data;
             if (type is { } t && data.Type != t) return false;
             if (q.Length == 0) return true;
             return (data.Item.Text?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
@@ -222,8 +223,9 @@ public partial class MainWindow : Window
         {
             if (!seen.Add(device.Id)) continue;
             var host = device.ResolvedHost ?? "";
+            var platform = device.Endpoint.EndpointInfo.Platform?.Name ?? "Unknown";
             DevicesPanel.Children.Add(DeviceRow(device.Endpoint.EndpointInfo.DeviceName, host,
-                device.ResolvedPort, device.Endpoint.AppInfo.AppInstanceId,
+                device.ResolvedPort, platform, device.Endpoint.AppInfo.AppInstanceId,
                 device.Endpoint.EndpointInfo.DeviceId));
         }
 
@@ -231,7 +233,7 @@ public partial class MainWindow : Window
         {
             if (seen.Contains(peer.Name)) continue;
             seen.Add(peer.Name);
-            DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "", "",
+            DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "Unknown", "", "",
                 peer.Port > 0 ? null : L10n.ResolvingPort));
         }
 
@@ -299,7 +301,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private Border DeviceRow(string name, string host, int port, string appId, string deviceId,
+    private Border DeviceRow(string name, string host, int port, string platform, string appId, string deviceId,
         string? portSuffix = null)
     {
         var card = new Border
@@ -310,20 +312,56 @@ public partial class MainWindow : Window
             Margin = new Thickness(0, 0, 0, 8)
         };
 
-        var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var sub = new TextBlock
+        // left: platform icon + name + sub
+        var left = new StackPanel();
+        var iconText = platform switch
+        {
+            "Windows" => "\uE8B7",
+            "Android" => "\uE77A",
+            "iOS" => "\uE841",
+            "macOS" => "\uE7C1",
+            _ => "\uE71E"
+        };
+        left.Children.Add(new TextBlock
+        {
+            Text = iconText,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 16,
+            Foreground = (Brush)Resources["Primary"],
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        });
+        var textStack = new StackPanel();
+        textStack.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
+        textStack.Children.Add(new TextBlock
         {
             Text = portSuffix != null ? $"{host}:{portSuffix}" : $"{host}:{port}",
             Style = (Style)Resources["Muted"],
             FontSize = 11,
             Margin = new Thickness(0, 2, 0, 0)
+        });
+        left.Children.Add(textStack);
+        left.VerticalAlignment = VerticalAlignment.Center;
+
+        // right: status dot
+        var statusText = portSuffix ?? (port > 0 ? "online" : "");
+        var dot = new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = port > 0 ? (Brush)Resources["Success"] : (Brush)Resources["Warning"],
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = port > 0 ? L10n.Online : L10n.ResolvingPort
         };
-        stack.Children.Add(sub);
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-
+        // actions
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var select = new Button { Content = L10n.Pair };
         select.Click += (_, _) =>
         {
@@ -342,15 +380,22 @@ public partial class MainWindow : Window
         var send = new Button
         {
             Content = L10n.SendClipboard,
-            Margin = new Thickness(6, 0, 0, 0)
+            Margin = new Thickness(6, 0, 0, 0),
+            IsEnabled = port > 0
         };
         var h = host;
         var pt = port;
         send.Click += async (_, _) => await PushToAsync(h, pt);
         actions.Children.Add(send);
 
-        stack.Children.Add(actions);
-        card.Child = stack;
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(dot, 1);
+        Grid.SetColumn(actions, 2);
+        row.Children.Add(left);
+        row.Children.Add(dot);
+        row.Children.Add(actions);
+
+        card.Child = row;
         return card;
     }
 
@@ -438,6 +483,46 @@ public partial class MainWindow : Window
     {
         ThemeManager.Apply(this);
         ApplyTitleBarColor();
+    }
+
+    // ---- Paste card context menu / share handlers ----
+    private void CopyPaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            Clipboard.SetText(vm.Data.Item.Text ?? "");
+            FlashCopy();
+        }
+    }
+
+    private void DeletePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            PasteStore.Shared.Remove(vm.Id);
+            ReloadClipboard();
+        }
+    }
+
+    private void FavoritePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: PasteCardVm vm })
+        {
+            vm.Data.Favorite = !vm.Data.Favorite;
+            ReloadClipboard();
+        }
+    }
+
+    private void SharePaste_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PasteCardVm vm })
+        {
+            // Push to every paired peer; fire-and-forget.
+            foreach (var peer in KnownPeers.All)
+            {
+                _ = SyncClient.PushPasteAsync(vm.Data, peer.Host, peer.Port);
+            }
+        }
     }
 }
 
