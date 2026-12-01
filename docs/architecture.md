@@ -77,4 +77,12 @@ MichaelClip 是四端剪贴板同步工具：
   Windows 用 STA 线程轮询（剪贴板是 STA 资源，必须在 UI 线程读）
 - 端口回退：macOS 能让 OS 指临时端口，Windows 的 HttpListener 不接受
   前缀写 0，所以是固定列表
+- Windows 的 WPF 主题字典必须并入 **Application.Resources**，不能只挂
+  Window.Resources：界面大量在代码里用 `Application.Current.Resources[...]`
+  取画刷，取不到会返回 null，而 `TextBlock.Foreground = null` 时 WPF
+  **完全不绘制文字**（表现为整块区域空白）
+- Windows 端零 NuGet 依赖：`System.Text.Json` 是 net8.0 内置，
+  `Microsoft.Extensions.DependencyInjection` 从未使用。构建用
+  `dotnet build --no-restore -p:RestoreProjectStyle=None`
+- 局域网 HTTP 一律禁用代理，见 `sync-protocol.md` 的发现机制章节
 

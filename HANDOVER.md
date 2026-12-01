@@ -1104,3 +1104,83 @@ header=485×64、三个子元素（13×13 放大镜 / 355×64 搜索框 / 76×15
 占位提示 `Text '6 位配对码'` 在视觉树中可见（截图工具在 RDP 下仍漏渲染）。
 **外部阻塞**：Mac 端 MichaelClip 同步服务需在 Mac 上启动；当前网络下
 13129/49152 均无 HTTP 响应，Windows 端无法单方面完成配对。
+
+## 8.14 Windows UI 复刻 + 局域网发现修复（2026-12-01）
+
+### UI 复刻（提交 `819f093` / `8c0735d`）
+
+按 macOS 版本 1:1 复刻：设计令牌（Surface/Primary/Outline 系列）、5 项导航
+侧边栏、搜索栏（放大镜 + 占位 + 监听开关）、8 个类型胶囊、彩色图标粘贴卡片
+（悬停分享、右键菜单）、配对码面板、设备卡片（平台图标 + 在线圆点）、设置页
+七分区、搜索弹窗（键盘导航 + 相对时间）。
+
+复刻过程中暴露并修掉的 5 个真实 Bug：
+
+1. **整块文字不渲染** — 主题字典只挂 `Window.Resources`，而界面在代码里用
+   `Application.Current.Resources[...]` 取画刷，取不到返回 null，
+   `TextBlock.Foreground = null` 时 WPF 完全不画字。主题必须并入
+   `Application.Resources`。
+2. **DataTemplate 整体失效** — 用 `BooleanAnimationUsingKeyFrames` 给
+   `Visibility` 传了 `Collapsed`，Boolean 不接受该值，模板加载抛异常。改用
+   `DataTrigger`。
+3. **设置项文字被控件盖住** — `SettingRow` 是两列 Grid，但调用方
+   `row.Children.Add(ctrl)` 落在第 0 列。新增 `AddRight()`，31 处调用点统一。
+4. **CPU 50%** — 局域网里另一台 Windows 每秒发约 70 个 UDP probe，每个都应答
+   + 解析端口。加 1 秒应答节流 + 5 秒解析节流后降到约 12%。
+5. **窗口粉色边框** — Win11 未设 `DWMWA_BORDER_COLOR` 时用系统强调色。
+
+### 发现能力的真正阻塞：系统代理（提交 `d17467f`）
+
+「设备页只看到 249」的根因不是发现逻辑，而是**系统代理劫持了局域网 HTTP**：
+
+```
+curl http://172.16.20.248:13129/sync/syncInfo
+→ upstream connect failed: 由于目标计算机积极拒绝 (os error 10061)
+```
+
+装了 Clash/Shadowrocket 一类代理后，发往 172.16.x.x 的请求全被代理接管，
+请求本机地址却拿回对端设备的 `syncInfo`，设备列表因此显示成本机 Hyper-V
+虚拟网卡地址（`172.27.32.1`）。
+
+修复：`SyncClient` / `PairingClient` 的 HttpClient 改用
+`SocketsHttpHandler { UseProxy = false }`。**三端凡访问局域网都必须关闭代理。**
+
+### 新增子网扫描兜底（`SubnetScanner.cs`）
+
+实测该网络**彻底屏蔽多播**（`_airplay._tcp` / `_raop._tcp` /
+`_crosspasteService._tcp` 三连测零应答），且 Android 端只开 TCP 13129、
+**UDP 13129 未监听**（单播 probe 收到 ICMP port unreachable）。所以前两层
+发现都可能失效，必须有第三层：
+
+- 扫本机 /24 的 13129、13130~13134、49152~49156
+- TCP connect 超时 280ms，并发 64，跳过本机地址
+- 对连通地址拉 `/sync/syncInfo`，按 DeviceId 排除自己
+- 一轮约 0.9 秒；启动后 6 秒一次、之后每 60 秒；设备页刷新按钮立即触发
+- 结果并入 `MdnsBrowser` 设备表，5 分钟未复确认自动过期
+
+实测：`scan found SM-S9380 at 172.16.20.252:13129`、
+`scan found 单位 at 172.16.20.249:13129`。
+
+### 构建环境（本机特有）
+
+`dotnet build` 曾因 `NuGet.Common.NuGetEnvironment.GetFolderPath` 里
+`Path.Combine(null, …)` 直接崩溃——本机 `ProgramData` / `ALLUSERSPROFILE`
+为空。彻底解法是移除两个未使用的 PackageReference，项目变零 NuGet 依赖，
+再用 `dotnet build --no-restore -p:RestoreProjectStyle=None` 构建。
+
+另外：通过脚本 `Start-Process` 启动 exe 时 `WINDIR` 为空，WPF 的
+`FontCache.Util` 会静默 `new Uri("Fonts")` 抛 URI 异常，表现为
+「type initializer for Window threw」。启动前需设 `WINDIR=C:/Windows`。
+
+### 验证方式备注
+
+`PrintWindow` 在 WPF 下**抓不到 Button**（截图中「配对」「发送剪贴板」
+「换一个」全部消失），但 UI Automation 显示它们都在正确位置且
+`offscreen=False`。判断控件是否存在要用 UIA，不要用 PrintWindow 截图。
+
+### 仍未解决
+
+**macOS 172.16.20.247 上的 MichaelClip 未运行**：13129 closed，
+只有 7000(AirPlay)/8888/1082(代理)/49152 在跑，全子网扫描也找不到。
+需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
+本地网络」授权，且改完必须完全退出应用再启动。
