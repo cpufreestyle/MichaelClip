@@ -273,14 +273,15 @@ public sealed class MdnsBrowser : IDisposable
         SyncInfo? info = null;
         try
         {
-            // Read the SyncInfo from the standard port. When the port is taken
-            // the peer falls back to a neighbour, and /sync/syncInfo reports
-            // the port it actually bound, so a reply from the wrong port is
-            // detectable: it will describe a different device than the name we
-            // asked about.
-            foreach (var port in new[] { PreferredSyncPort, PreferredSyncPort + 1, PreferredSyncPort + 2 })
+            // Standard port and its neighbours when taken, plus the ephemeral
+            // window macOS falls back to (49152-49156). Matches the candidate
+            // ranges used by BroadcastDiscovery and SubnetScanner so every
+            // discovery path probes the same listener ports. A short timeout
+            // per port keeps the dead ones from stalling the sweep.
+            foreach (var port in PortCandidates())
             {
-                var candidate = await SyncClient.FetchSyncInfoAsync(host, port);
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(1));
+                var candidate = await SyncClient.FetchSyncInfoAsync(host, port, cts.Token);
                 if (candidate is null) continue;
 
                 // Accept the record only when it names the instance we asked
@@ -390,6 +391,24 @@ public sealed class MdnsBrowser : IDisposable
     }
 
     public void Dispose() => Stop();
+
+    /// Returns the ports every platform may bind its sync HTTP server to:
+    /// the preferred port, neighbours when it is taken, and the macOS
+    /// ephemeral window (49152-49156). Matches BroadcastDiscovery and
+    /// SubnetScanner so all discovery paths probe the same listener ports.
+    private static IEnumerable<int> PortCandidates()
+    {
+        yield return PreferredSyncPort;
+        for (var p = PreferredSyncPort + 1; p <= PreferredSyncPort + 4; p++)
+        {
+            yield return p;
+        }
+        yield return PreferredSyncPort + 5;
+        for (var p = 49152; p <= 49156; p++)
+        {
+            yield return p;
+        }
+    }
 }
 
 // MARK: - Minimal DNS message reader
