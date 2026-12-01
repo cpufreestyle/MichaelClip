@@ -12,9 +12,17 @@ final class SyncServer: ObservableObject {
     @Published var lastError: String?
 
     private var listener: NWListener?
+    /// Bumped on every start/stop so callbacks from a cancelled listener can
+    /// never mutate the state of the listener that replaced it. Without this,
+    /// a fallback start triggered by `.failed` could race the previous
+    /// listener's late `.cancelled` and leave `port = 0` while a healthy
+    /// listener is actually bound.
+    private var generation = 0
 
     func start(preferredPort: Int) throws {
         stop()
+        generation += 1
+        let myGeneration = generation
 
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
@@ -26,22 +34,33 @@ final class SyncServer: ObservableObject {
         }
         listener.stateUpdateHandler = { [weak self] state in
             Task { @MainActor in
+                guard let self, myGeneration == self.generation else { return }
                 switch state {
                 case .ready:
-                    self?.port = Int(listener.port?.rawValue ?? 0)
-                    self?.isRunning = true
-                    self?.lastError = nil
+                    self.port = Int(listener.port?.rawValue ?? 0)
+                    self.isRunning = true
+                    self.lastError = nil
                 case .failed(let error):
-                    self?.isRunning = false
-                    self?.lastError = error.localizedDescription
+                    self.isRunning = false
+                    self.lastError = error.localizedDescription
                     // A busy port is the common case (the real CrossPaste app
                     // owns the configured port). Retry once on an ephemeral
                     // port so this instance can still serve and advertise.
+                    // The delay lets the failed listener release the socket;
+                    // starting immediately can hit "address already in use"
+                    // against our own previous listener.
                     if preferredPort != 0 {
-                        try? self?.start(preferredPort: 0)
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            guard myGeneration == self.generation else { return }
+                            try? self.start(preferredPort: 0)
+                        }
                     }
                 case .cancelled:
-                    self?.isRunning = false
+                    // Only a cancel of the *current* listener clears state;
+                    // stale cancels are filtered by the generation guard.
+                    self.isRunning = false
+                    self.port = 0
                 default:
                     break
                 }
@@ -52,10 +71,25 @@ final class SyncServer: ObservableObject {
     }
 
     func stop() {
+        generation += 1
         listener?.cancel()
         listener = nil
         isRunning = false
         port = 0
+    }
+
+    /// Restarts the listener on the configured port, falling back to an
+    /// ephemeral one. Used by the health watchdog when the listener accepts
+    /// connections but never answers them: a state the OS does not report as
+    /// `.failed`, so only an application-level check can catch it.
+    func restart(preferredPort: Int) {
+        stop()
+        do {
+            try start(preferredPort: preferredPort)
+        } catch {
+            NSLog("MichaelClip: sync restart failed: " + error.localizedDescription)
+            try? start(preferredPort: 0)
+        }
     }
 
     private func handle(_ connection: NWConnection) {

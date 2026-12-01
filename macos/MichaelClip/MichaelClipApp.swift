@@ -93,7 +93,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PasteRelay.shared.forward(data, originId: DeviceIdentity.appInstanceId)
         }
         startSync()
+        startSyncHealthCheck()
         startWindowRestorePolling()
+    }
+
+    // MARK: Sync health watchdog
+
+    private var syncHealthTimer: Timer?
+    private var syncHealthFailures = 0
+
+    /// The OS does not report a wedged listener as `.failed`: the socket stays
+    /// in LISTEN, accepts TCP, then resets when the request arrives. That is
+    /// what a long-running instance eventually degenerates into here, and the
+    /// visible effect is "other machines stop finding this one" — mDNS still
+    /// advertises, but every `/sync/syncInfo` probe is dropped.
+    ///
+    /// A loopback request every 25s catches this state. Two consecutive
+    /// failures restart the listener, which is cheap and restores discovery.
+    private func startSyncHealthCheck() {
+        syncHealthTimer?.invalidate()
+        syncHealthTimer = Timer.scheduledTimer(withTimeInterval: 25, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.checkSyncHealth() }
+        }
+    }
+
+    /// `URLSession` uses a shared cache and connection pool; a fresh session
+    /// per probe guarantees the request actually reaches the listener instead
+    /// of a cached response.
+    private nonisolated static let healthSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForResource = 4
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    private func checkSyncHealth() async {
+        let currentPort = SyncServer.shared.port
+        guard currentPort != 0 else { return }
+
+        var request = URLRequest(
+            url: URL(string: "http://127.0.0.1:\(currentPort)/sync/syncInfo")!
+        )
+        request.timeoutInterval = 3
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+
+        var healthy = false
+        do {
+            let (_, response) = try await Self.healthSession.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                healthy = true
+            }
+        } catch {
+            healthy = false
+        }
+
+        if healthy {
+            syncHealthFailures = 0
+            return
+        }
+
+        syncHealthFailures += 1
+        NSLog("MichaelClip: sync health check failed (\(syncHealthFailures)/2)")
+        if syncHealthFailures >= 2 {
+            syncHealthFailures = 0
+            NSLog("MichaelClip: restarting unresponsive sync listener")
+            SyncServer.shared.restart(preferredPort: ConfigStore.shared.config.port)
+        }
     }
 
     /// 窗口恢复的可靠机制。

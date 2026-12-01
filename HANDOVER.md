@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-01  |  仓库状态：main 已关联 GitHub 私有远端，工作区干净（见第 24 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 25 节）
 
 ## 1. 项目是什么
 
@@ -1367,7 +1367,66 @@ MichaelClip.exe --shot out.png [--screen devices|settings|about]
 
 ### 仍未解决
 
-**macOS 172.16.20.247 上的 MichaelClip 未运行**（承接 8.14）：
-13129 closed，只有 7000(AirPlay)/8888/1082(代理)/49152 在跑。
-需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
-本地网络」授权，且改完必须完全退出应用再启动。
+**macOS 172.16.20.247**：本节记录时应用确实未运行。2026-12-02 已启动，
+并发现一个更隐蔽的问题——进程在、端口在监听，但请求被 RST，导致对端「搜不到
+247」。根因与修复见第 25 节；现在 Mac 端会自检并自动重建 listener。
+---
+
+## 25. 248/249 搜不到 247：Mac 端 listener 长时运行后假死（2026-12-02，已修复）
+
+**现象**：248/249 两台 Windows 在设备页搜不到 Mac（172.16.20.247）。
+
+**排查过程**（全部在本机实测）：
+
+1. Mac 的 MichaelClip 进程在跑（PID 25736，已运行 15 小时），13129 处于
+   `LISTEN`。
+2. 但任何请求都被重置：
+   ```text
+   curl --noproxy '*' http://127.0.0.1:13129/sync/syncInfo
+   → Recv failure: Connection reset by peer
+   ```
+   TCP 能连上、一发包就被 RST，`/sync/syncInfo` 拿不到响应。
+3. mDNS 广播本身是好的：`dns-sd -B _crosspasteService._tcp local.` 能看到
+   `michael的MacBook Pro`。
+4. 因此对端看到的是「广播存在、探测失败」，表现就成了「搜不到 247」。
+5. 退出并重启 App 后，`127.0.0.1:13129` 与 `172.16.20.247:13129` 立即恢复
+   200 —— 确认是运行态问题，不是配置或许可问题。
+6. 同时排除：防火墙关闭、entitlement 含 `network.server`、系统代理已用
+   `--noproxy` 绕过。
+
+**根因**：`NWListener` 长时间运行后会进入一种 OS 不报告的假死状态——socket
+仍是 `LISTEN`，连接能建立，但收到数据后直接 RST。`stateUpdateHandler` 不会
+收到 `.failed`，所以原来的重试逻辑永远不会触发。
+
+**修复**：
+
+- `macos/MichaelClip/Sync/SyncServer.swift`
+  - 新增 `generation` 代次号：每次 `start`/`stop` 自增，旧 listener 的
+    `.cancelled` / `.failed` 回调不再能改写新 listener 的状态。此前的回退
+    逻辑（端口占用时改绑临时端口）在 `.failed` 里同步递归 `start`，可能和旧
+    listener 的延迟回调互相覆盖，让 `port` 停在 0 或指向废弃实例。
+  - `.failed` 的回退改为延迟 300ms 再 `start(preferredPort: 0)`，给旧 socket
+    释放时间，避免「自己占着自己」的 bind 失败。
+  - 新增 `restart(preferredPort:)`，供看门狗调用。
+- `macos/MichaelClip/MichaelClipApp.swift`
+  - 新增 `startSyncHealthCheck()`：每 25 秒用独立 `URLSession`（禁用缓存、
+    3 秒超时）请求 `http://127.0.0.1:<port>/sync/syncInfo`。
+  - 连续 2 次失败（约 50 秒）调用 `SyncServer.shared.restart(...)`，把 listener
+    重建；端口变化后既有的 `observeServerPort()` 会重新发 mDNS 广播。
+
+**验证**：
+
+| 检查 | 结果 |
+| --- | --- |
+| `xcodebuild -scheme MichaelClip -destination 'platform=macOS'` | BUILD SUCCEEDED |
+| 新构建部署到 `~/Desktop/MichaelClip.app` 后启动 | 进程正常，窗口 1 个 |
+| `curl --noproxy '*' http://127.0.0.1:13129/sync/syncInfo` | 连续 3 次 `200` |
+| `curl --noproxy '*' http://172.16.20.247:13129/sync/syncInfo` | `200` |
+| `dns-sd -B _crosspasteService._tcp local.` | 可见 `michael的MacBook Pro` |
+| `swift docs/selftest-knownpeers.swift` | 12/12 ALL PASS |
+
+**注意**：部署新构建时把旧 bundle 移到
+`~/Desktop/MichaelClip.app.bak-<时分秒>`，没有直接删除，确认新版正常后可自行清理。
+
+**仍待确认**：248/249 需要在 Windows 上装同一份最新代码才能真正被发现与配对；
+Mac 侧现在会自愈，但 Windows 侧仍需放行 TCP 13129 / UDP 5353 并关闭系统代理。
