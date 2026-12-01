@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using MichaelClip.Models;
@@ -65,6 +66,11 @@ public sealed class BroadcastDiscovery : IDisposable
                 if (peerName == DeviceIdentity.DeviceName) continue;
 
                 var host = result.RemoteEndPoint.Address.ToString();
+                // Our own probe comes back via 255.255.255.255 and is received
+                // on every local interface (LAN + APIPA + virtual adapters).
+                // Name filtering alone is not enough: an echo with any other
+                // name would show up as a ghost device that never resolves.
+                if (IsLocalAddress(result.RemoteEndPoint.Address)) continue;
 
                 // Answer the probe so the peer learns about us too.
                 SendAnswer(host);
@@ -134,6 +140,20 @@ public sealed class BroadcastDiscovery : IDisposable
             }
         }
         Log.Warn($"could not resolve sync port for {peerName} at {host}");
+    }
+
+    private static bool IsLocalAddress(IPAddress address)
+    {
+        if (IPAddress.IsLoopback(address)) return true;
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up) continue;
+            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            {
+                if (ua.Address.Equals(address)) return true;
+            }
+        }
+        return false;
     }
 
     private void SendProbe()
