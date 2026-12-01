@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     /// shortcuts. Null when nothing is selected.
     public PasteData? SelectedItem { get; private set; }
     public ListBox? ClipboardList { get; set; }
-    public TextBlock? ClipboardEmpty { get; set; }
+    public UIElement? ClipboardEmpty { get; set; }
     public TextBlock? PairingCodeText { get; set; }
     public TextBox? PairingInput { get; set; }
     public Button? PairButton { get; set; }
@@ -51,21 +51,57 @@ public partial class MainWindow : Window
         Services.ShortcutActions.Shared.MainWindow = this;
         Loaded += (_, _) =>
         {
+            ready = true;
+            ApplyTitleBarColor();
             Navigate(NavClipboard);
             ReloadAll();
             StartRefreshTimer();
         };
     }
 
+    /// <summary>
+    /// Keep the window chrome neutral like the macOS build instead of the
+    /// system accent colour (Windows otherwise paints it magenta/purple).
+    /// </summary>
+    private void ApplyTitleBarColor()
+    {
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            var color = ((SolidColorBrush)FindResource("SurfaceBright")).Color;
+            // DWMWA_CAPTION_COLOR = 35, COLORREF is 0x00BBGGRR.
+            var value = (uint)(color.R | (color.G << 8) | (color.B << 16));
+            NativeMethods.DwmSetWindowAttribute(hwnd, 35, ref value, sizeof(uint));
+        }
+        catch
+        {
+            // Older Windows versions ignore the attribute; the default chrome
+            // is a harmless fallback.
+        }
+    }
+
     public string AppName { get; }
     public string Tagline { get; }
     public string VersionLine { get; }
 
-    private Grid ContentGrid => (Grid)FindName("ContentHost");
+    // Navigation labels bound by MainWindow.xaml. Previously the XAML bound
+    // these names but the properties did not exist, so the rail rendered blank.
+    public string ClipboardTab => L10n.ClipboardTab;
+    public string DevicesTab => L10n.DevicesTab;
+    public string SettingsTab => L10n.SettingsTab;
+    public string ShareTab => L10n.ShareTab;
+    public string AboutTab => L10n.AboutTab;
+
+    // XAML sets IsChecked="True" on NavClipboard while the tree is still being
+    // built, which raises OnNavChanged before ContentHost/NavClipboard fields
+    // are assigned. Guard until the constructor has finished wiring things up.
+    private bool ready;
+
+    private Grid ContentGrid => ContentHost;
 
     private void OnNavChanged(object sender, RoutedEventArgs e)
     {
-        if (sender is RadioButton { IsChecked: true } nav)
+        if (ready && sender is RadioButton { IsChecked: true } nav)
         {
             Navigate(nav);
         }
@@ -78,6 +114,7 @@ public partial class MainWindow : Window
         {
             _ when nav == NavDevices => Views.DevicesScreen(this),
             _ when nav == NavSettings => Views.SettingsScreen(this),
+            _ when nav == NavShare => Views.ShareScreen(),
             _ when nav == NavAbout => Views.AboutScreen(),
             _ => Views.ClipboardScreen(this)
         });
@@ -194,7 +231,8 @@ public partial class MainWindow : Window
         {
             if (seen.Contains(peer.Name)) continue;
             seen.Add(peer.Name);
-            DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "", ""));
+            DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "", "",
+                peer.Port > 0 ? null : L10n.ResolvingPort));
         }
 
         if (DevicesPanel.Children.Count == 1)
@@ -261,7 +299,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private Border DeviceRow(string name, string host, int port, string appId, string deviceId)
+    private Border DeviceRow(string name, string host, int port, string appId, string deviceId,
+        string? portSuffix = null)
     {
         var card = new Border
         {
@@ -276,7 +315,7 @@ public partial class MainWindow : Window
 
         var sub = new TextBlock
         {
-            Text = $"{host}:{port}",
+            Text = portSuffix != null ? $"{host}:{portSuffix}" : $"{host}:{port}",
             Style = (Style)Resources["Muted"],
             FontSize = 11,
             Margin = new Thickness(0, 2, 0, 0)
@@ -337,6 +376,12 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        if (SelectedPort <= 0)
+        {
+            MessageBox.Show(this, L10n.PortNotReady, Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
         PairButton?.SetValue(IsEnabledProperty, false);
         try
@@ -389,5 +434,16 @@ public partial class MainWindow : Window
         timer.Start();
     }
 
-    public void ApplyTheme() => ThemeManager.Apply(this);
+    public void ApplyTheme()
+    {
+        ThemeManager.Apply(this);
+        ApplyTitleBarColor();
+    }
+}
+
+internal static class NativeMethods
+{
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    internal static extern int DwmSetWindowAttribute(
+        IntPtr hwnd, int attribute, ref uint value, int size);
 }

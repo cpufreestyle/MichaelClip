@@ -979,3 +979,128 @@ AX 按黄色最小化按钮后连续 20 次采样 `AXMinimized=true`，没有弹
   `SetWindowsHookEx` 仍需在真实 Windows 机器上验收。
 
 **仍待处理**：支付宝收款码原图；真实 Windows 端到端配对和粘贴验收。
+
+---
+
+## 21. 2026-11-30 Windows 本机部署（真实 Windows 环境首验）
+
+**环境**：Windows 11（10.0.26100，机器名 UNAS），Git Bash + PowerShell 7.6.6，
+仓库克隆到 `D:\ai share\repo\MichaelClip`（main @ `30f9c1d`）。
+
+**工具链补齐**：本机原只有 .NET 8 运行时、无 SDK，NuGet 源为空。
+用 `dotnet-install.ps1` 装 SDK 8.0.428 到 `C:\Users\qm081\.dotnet`（285,304,526 B），
+并 `dotnet nuget add source https://api.nuget.org/v3/index.json`。
+后续构建统一用 `DOTNET="C:/Users/qm081/.dotnet/dotnet.exe" bash windows/build.sh`。
+
+**代码修复（未提交）**：`windows/tests/*.csproj` 五个测试工程把源码路径硬编码成
+`/Users/a1-6/MichaelClip/windows/MichaelClip/`，在 Windows 上报 CS2001。
+已统一改为相对路径 `../MichaelClip/`，主程序本身无需改动。
+
+**验证**：
+
+| 项目 | 结果 |
+| --- | --- |
+| `windows/build.sh`（net8.0-windows） | 0 warning / 0 error |
+| ProtocolCompatibility / SyncServerTests / InteropTests / StartupTests / KeyboardTests | 全部 ALL PASS |
+| `dotnet publish -c Release -r win-x64 --self-contained true -o windows/publish` | 成功，约 149 MB |
+| 启动 `windows/publish/MichaelClip.exe` | 成功 |
+| `GET http://127.0.0.1:13129/sync/syncInfo` | 200，deviceName=UNAS，port=13129，appVersion=2.2.0 |
+
+**结论**：HANDOVER §20 里「没在真 Windows 上跑过」的一项（构建 + 启动 +
+同步服务监听）已消除；WPF 界面渲染、系统托盘、键盘钩子、STA 剪贴板仍需人工交互验收。
+Windows 端目前报告三个地址（172.16.20.248/24、169.254.21.9/16、172.27.32.1/20），
+无 192.168 段，跨机配对需在这台机器上确认可达网段。
+
+---
+
+## 22. 2026-12-01 修复 Windows 窗口构造失败（打不开界面）
+
+**现象**：进程在跑、13129 也响应，但桌面双击后无任何窗口。此前误判为「WinExe 无界面」，
+实际项目有完整 `Views/MainWindow.xaml` 与 `App.xaml` 的 `StartupUri`，是窗口构造失败被
+`App.xaml.cs` 的 `DispatcherUnhandledException` + `args.Handled = true` 静默吞掉。
+
+**定位**：把日志改成 `{args.Exception}` 打印完整堆栈，停进程 → 重新 publish →
+清空 `%APPDATA%\MichaelClip\michaelclip.log` → 启动抓栈。
+
+**根因**：`MainWindow.xaml` 中 `NavClipboard` 的 `IsChecked="True"` 在 XAML 加载阶段
+触发 `OnNavChanged` → `Navigate()` → `ContentGrid.Children.Clear()`，此时 `ContentHost`
+字段尚未赋值，`NullReferenceException`（MainWindow.xaml.cs:76）包在
+`TargetInvocationException` 中，窗口构造直接失败。
+
+**修复（未提交）**：`windows/MichaelClip/Views/MainWindow.xaml.cs`
+- 加 `private bool ready;`，`OnNavChanged` 仅在 ready 时响应；
+- `ContentGrid => ContentHost` 改用生成的字段，不再 `FindName`；
+- `Loaded` 回调里先 `ready = true` 再 `Navigate(NavClipboard)`。
+
+`App.xaml.cs` 的异常日志改为打印完整 `args.Exception`（保留，便于后续排查）。
+
+**验证**：重新 publish 后启动，日志无 unhandled；`EnumWindows` 确认 `MichaelClip`
+窗口 visible=True；`GET /sync/syncInfo` 200。HANDOVER §21 里「WPF 界面渲染仍需验收」
+一项现已完成。
+
+---
+
+## 23. 2026-12-01 Windows UI 对照 macOS 统一
+
+**图标**：Windows `app.ico` 原为棕色条纹，与 macOS 紫色链环+橙点不同源。用 Pillow 将
+`macos/.../AppIcon.appiconset/icon_1024x1024.png` 转成 7 尺寸 ico（16–256），覆盖
+`windows/MichaelClip/Assets/app.ico`（19,869 B）。两端 App 图标现已一致。
+
+**色板**（`Theme/Dark.xaml`、`Light.xaml`）：从紫调改为 macOS CrossPaste 中性灰令牌。
+Dark：Surface #0A0A0A / Container #171717 / High #1F1F1F / Primary #60A5FA；
+Light：#FFFFFF / #F6F7F8 / #F1F3F5 / #3B82F6。补齐 PrimaryContainer、
+OnPrimaryContainer、OutlineVariant、SurfaceLowest/Low/Bright、Success/Warning/Error。
+`ThemeManager.Mode` 默认由 Dark 改为 System（匹配 macOS ThemeStore）。
+
+**侧边栏**（`Views/MainWindow.xaml`）：180px/4 项纯文字/品牌块+版本尾块 →
+160px/5 项带图标（Segoe MDL2 Assets glyph）/无品牌块，对齐 macOS
+`MainWindowView.swift` 的 pasteboard/devices/settings/share/about。
+新增 `NavShare` 分支、`ShareTab` 属性、`Views.ShareScreen()` 与重写的 `AboutScreen()`。
+同时修复 XAML 里 `{Binding ClipboardTab...}` 绑定到不存在属性导致菜单文字空白的 bug。
+
+**剪贴板页**（`Views/Views.cs`）：`ClipboardScreen` 改为 Grid 四行
+（header / divider / chips / list）。header = 放大镜 + 搜索框（自实现 placeholder）
++ 剪贴板监听开关；类型筛选改用 Capsule `FilterChip`（App.xaml 新增）；
+移除 macOS 没有的快捷键提示条；空状态改 32px 图标 + 22px 文案；
+投送文件/清空按钮移到 chips 行右端。
+
+**文案与品牌**：`L10n` 的 ClipboardTab → "Pasteboard/粘贴板"、SearchPlaceholder →
+"Search Pasteboard"，新增 PasteboardListening / NoPasteboardActivity；
+`Brand.Tagline` 改中文、补 Homepage、版权对齐 macOS。
+
+**标题栏**：`DwmSetWindowAttribute(hwnd, 35, ...)` 将标题栏从系统紫红改为中性
+SurfaceBright，避免与 macOS 的中性 chrome 不符。
+
+**验证**：build 0 warning / 0 error；五项测试 ALL PASS；publish 成功；启动后
+PID 10512 稳定、13129 syncInfo 200、日志仅三行 INFO 无异常。视觉树诊断确认
+header=485×64、三个子元素（13×13 放大镜 / 355×64 搜索框 / 76×15 开关）
+尺寸与可见性均正常。
+
+**所有代码改动均未提交**（含 §21、§22、§23 与五个 csproj 路径修复）。
+
+## §24 配对失败排查与修复（2026-12-01）
+
+**现象**：设备页显示 Mac 但点「配对」超时；配对码输入框看似空白。
+
+**根因**：
+1. `TextBox.Tag` 在 WPF 不渲染占位文字，输入框看起来不可用。
+2. `BroadcastDiscovery` 把对端端口硬编码为 UDP 探测端口 13129。Mac 端 13129 被
+   真正的 CrossPaste 占用时会 fallback 到临时端口（macOS 首个临时端口 49152），
+   配对请求发到 13129 会超时。实测 172.16.20.247:13129 TCP 不通，49152 也无
+   HTTP 响应——Mac 端 MichaelClip 同步服务当前未运行，这是配对失败的外部原因。
+3. `HttpClient` 5 秒超时弹窗显示英文原始异常，用户无法理解。
+
+**修复**（未提交）：
+- `Views.cs`：配对码输入框加 Grid 叠加 `TextBlock` 占位提示，聚焦/输入时隐藏。
+- `BroadcastDiscovery.cs`：发现 peer 后异步 `ResolvePeerPortAsync`，探测
+  13129–13134 + 49152–49156，用 `/sync/syncInfo` 的 DeviceName 校验并读取真实
+  端口，再记录 peer；UDP 探测端口不再当作同步端口。
+- `SyncClient.cs`：`FetchSyncInfoAsync` 新增 cancellationToken 重载。
+- `MainWindow.xaml.cs`：`DeviceRow` 加 portSuffix 参数，端口未解析时显示
+  「正在解析端口…」；`SubmitPairing` 在端口 <= 0 时提示 PortNotReady。
+- `L10n.cs`：新增 ResolvingPort / PortNotReady 中英文案。
+
+**验证**：build 0 warning / 0 error；五项测试 ALL PASS；publish 成功；UIA 确认
+占位提示 `Text '6 位配对码'` 在视觉树中可见（截图工具在 RDP 下仍漏渲染）。
+**外部阻塞**：Mac 端 MichaelClip 同步服务需在 Mac 上启动；当前网络下
+13129/49152 均无 HTTP 响应，Windows 端无法单方面完成配对。

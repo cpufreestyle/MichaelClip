@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using MichaelClip.Models;
 using MichaelClip.Sync;
 
@@ -14,64 +15,96 @@ internal static class Views
 {
     public static UIElement ClipboardScreen(MainWindow host)
     {
-        var root = new DockPanel { Margin = new Thickness(0) };
+        // Mirrors PasteboardContentView in SwiftUI: a VStack of header,
+        // divider, type chips and the list. A Grid keeps the three bands
+        // deterministic instead of relying on DockPanel fill behaviour.
+        var root = new Grid { Margin = new Thickness(0) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // header
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // divider
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // chips
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // list
 
-        // Search row
-        var searchRow = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        searchRow.Children.Add(new TextBox
+        // ---- header: magnifier + search field + listening switch ----
+        var header = new Border
         {
-            MinWidth = 260,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Tag = L10n.SearchPlaceholder
+            Background = (Brush)Application.Current.Resources["SurfaceLowest"],
+            Padding = new Thickness(20, 0, 20, 0),
+            Height = 64
+        };
+        var hg = new Grid();
+        hg.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        hg.VerticalAlignment = VerticalAlignment.Stretch;
+
+        hg.Children.Add(new TextBlock
+        {
+            Text = "\uE721",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
         });
-        var search = (TextBox)searchRow.Children[^1];
-        search.TextChanged += (_, _) => host.ApplyFilter(search.Text);
 
-        var clearButton = new Button { Content = L10n.ClearAll, Margin = new Thickness(8, 0, 0, 0) };
-        clearButton.Click += (_, _) =>
+        var search = new TextBox
         {
-            PasteStore.Shared.Clear();
-            host.ReloadClipboard();
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(12, 0, 12, 0),
+            FontSize = 14
         };
-        searchRow.Children.Add(clearButton);
-
-        var sendFileBtn = new Button
+        var hint = new TextBlock
         {
-            Content = L10n.Current == Language.Chinese ? "投送文件…" : "Send File…",
-            Margin = new Thickness(8, 0, 0, 0)
+            Text = L10n.SearchPlaceholder,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 12, 0),
+            FontSize = 14,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
         };
-        sendFileBtn.Click += (_, _) =>
+        var searchHost = new Grid();
+        searchHost.Children.Add(search);
+        searchHost.Children.Add(hint);
+        void UpdateHint() => hint.Visibility = string.IsNullOrEmpty(search.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
+        search.GotFocus += (_, _) => hint.Visibility = Visibility.Collapsed;
+        search.LostFocus += (_, _) => UpdateHint();
+        search.TextChanged += (_, _) => { UpdateHint(); host.ApplyFilter(search.Text); };
+        Grid.SetColumn(searchHost, 1);
+        hg.Children.Add(searchHost);
+
+        var listening = new CheckBox
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true };
-            if (dlg.ShowDialog(host) == true)
-            {
-                foreach (var f in dlg.FileNames)
-                {
-                    App.SendFileFromCommandLine(f);
-                }
-                host.ReloadClipboard();
-            }
+            Content = L10n.PasteboardListening,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsChecked = Services.ClipboardService.Shared.IsEnabled,
+            FontSize = 11,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            ToolTip = L10n.PasteboardListening
         };
-        searchRow.Children.Add(sendFileBtn);
+        listening.Checked += (_, _) => Services.ClipboardService.Shared.IsEnabled = true;
+        listening.Unchecked += (_, _) => Services.ClipboardService.Shared.IsEnabled = false;
+        Grid.SetColumn(listening, 2);
+        hg.Children.Add(listening);
+        header.Child = hg;
+        Grid.SetRow(header, 0);
+        root.Children.Add(header);
 
-        root.AllowDrop = true;
-        root.Drop += (_, e) =>
+        var divider = new Border
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
-            {
-                foreach (var f in files)
-                {
-                    App.SendFileFromCommandLine(f);
-                }
-                host.ReloadClipboard();
-            }
+            Height = 1,
+            Background = (Brush)Application.Current.Resources["OutlineVariant"]
         };
+        Grid.SetRow(divider, 1);
+        root.Children.Add(divider);
 
-        DockPanel.SetDock(searchRow, Dock.Top);
-        root.Children.Add(searchRow);
-
-        // Type filter chips
-        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        // ---- type chips + trailing actions ----
+        var chipRow = new Grid { Margin = new Thickness(20, 12, 20, 12) };
+        chipRow.ColumnDefinitions.Add(new ColumnDefinition());
+        chipRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var chips = new WrapPanel();
         var filters = new (string label, PasteType? type)[]
         {
             (L10n.AllTypes, null),
@@ -83,7 +116,6 @@ internal static class Views
             (L10n.TypeRtf, PasteType.Rtf),
             (L10n.TypeColor, PasteType.Color),
         };
-
         foreach (var (label, type) in filters)
         {
             var chip = new RadioButton
@@ -91,54 +123,63 @@ internal static class Views
                 Content = label,
                 GroupName = "TypeFilter",
                 IsChecked = type == null,
-                Margin = new Thickness(0, 0, 6, 6),
-                Style = (Style)Application.Current.Resources["NavButton"]
+                Margin = new Thickness(0, 0, 8, 8),
+                Style = (Style)Application.Current.Resources["FilterChip"]
             };
             chip.Checked += (_, _) => host.SelectedType = type;
             chips.Children.Add(chip);
         }
+        chipRow.Children.Add(chips);
 
-        var chipsHost = new DockPanel();
-        DockPanel.SetDock(chipsHost, Dock.Top);
-        chipsHost.Children.Add(chips);
-        root.Children.Add(chipsHost);
-
-        // A one-line reminder of the shortcuts that do something right now.
-        var hints = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-        foreach (var action in new[]
-                 {
-                     Sync.ShortcutKeys.ShowMain,
-                     Sync.ShortcutKeys.ShowSearch,
-                     Sync.ShortcutKeys.Paste,
-                 })
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var sendFileBtn = new Button
         {
-            var display = Sync.ShortcutKeys.Display(action);
-            if (string.IsNullOrEmpty(display)) continue;
-            hints.Children.Add(new Border
+            Content = L10n.Current == Language.Chinese ? "投送文件…" : "Send File…",
+            Margin = new Thickness(0, 0, 8, 0),
+            Padding = new Thickness(10, 5, 10, 5)
+        };
+        sendFileBtn.Click += (_, _) =>
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true };
+            if (dlg.ShowDialog(host) == true)
             {
-                Background = (Brush)Application.Current.Resources["SurfaceContainerHigh"],
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(7, 3, 7, 3),
-                Margin = new Thickness(0, 0, 6, 0),
-                Child = new TextBlock
-                {
-                    Text = $"{Sync.ShortcutKeys.Label(action)}: {display}",
-                    FontSize = 11,
-                    Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
-                }
-            });
-        }
-        var hintHost = new DockPanel();
-        DockPanel.SetDock(hintHost, Dock.Top);
-        hintHost.Children.Add(hints);
-        root.Children.Add(hintHost);
+                foreach (var f in dlg.FileNames) App.SendFileFromCommandLine(f);
+                host.ReloadClipboard();
+            }
+        };
+        actions.Children.Add(sendFileBtn);
+        var clearButton = new Button
+        {
+            Content = L10n.ClearAll,
+            Padding = new Thickness(10, 5, 10, 5)
+        };
+        clearButton.Click += (_, _) =>
+        {
+            PasteStore.Shared.Clear();
+            host.ReloadClipboard();
+        };
+        actions.Children.Add(clearButton);
+        Grid.SetColumn(actions, 1);
+        chipRow.Children.Add(actions);
+        Grid.SetRow(chipRow, 2);
+        root.Children.Add(chipRow);
 
-        // List
+        // ---- list ----
         var list = new ListBox
         {
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            ItemTemplate = (DataTemplate)Application.Current.Resources["PasteCard"]
+            Margin = new Thickness(20, 0, 20, 20),
+            ItemTemplate = (DataTemplate)Application.Current.Resources["PasteCard"],
+            AllowDrop = true
+        };
+        list.Drop += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                foreach (var f in files) App.SendFileFromCommandLine(f);
+                host.ReloadClipboard();
+            }
         };
         list.SelectionChanged += (_, _) =>
         {
@@ -150,19 +191,34 @@ internal static class Views
         };
         host.ClipboardList = list;
 
-        var empty = new TextBlock
+        var emptyPanel = new StackPanel
         {
-            Text = L10n.EmptyClipboard,
-            Style = (Style)Application.Current.Resources["Muted"],
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        host.ClipboardEmpty = empty;
+        emptyPanel.Children.Add(new TextBlock
+        {
+            Text = "\uE8FD",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 32,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        emptyPanel.Children.Add(new TextBlock
+        {
+            Text = L10n.NoPasteboardActivity,
+            FontSize = 22,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        host.ClipboardEmpty = emptyPanel;
 
-        var grid = new Grid();
-        grid.Children.Add(list);
-        grid.Children.Add(empty);
-        root.Children.Add(grid);
+        var listHost = new Grid();
+        listHost.Children.Add(list);
+        listHost.Children.Add(emptyPanel);
+        Grid.SetRow(listHost, 3);
+        root.Children.Add(listHost);
         return root;
     }
 
@@ -216,11 +272,33 @@ internal static class Views
         pairRow.ColumnDefinitions.Add(new ColumnDefinition());
         pairRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        // WPF TextBox.Tag does not render as placeholder text. Mirror the
+        // macOS rounded TextField by overlaying a hint that hides on input,
+        // so the field is clearly identifiable as a code entry box.
         var input = new TextBox
         {
             MaxLength = PairingCode.CodeLength,
-            Tag = L10n.PairingCodeHint
+            VerticalContentAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas, Cascadia Mono"),
+            FontSize = 15
         };
+        var inputHint = new TextBlock
+        {
+            Text = L10n.PairingCodeHint,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 10, 0),
+            FontSize = 14,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        var inputHost = new Grid();
+        inputHost.Children.Add(input);
+        inputHost.Children.Add(inputHint);
+        void RefreshInputHint() => inputHint.Visibility = string.IsNullOrEmpty(input.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
+        input.GotFocus += (_, _) => inputHint.Visibility = Visibility.Collapsed;
+        input.LostFocus += (_, _) => RefreshInputHint();
+        input.TextChanged += (_, _) => RefreshInputHint();
         host.PairingInput = input;
 
         var pairButton = new Button
@@ -232,9 +310,9 @@ internal static class Views
         pairButton.Click += (_, _) => host.SubmitPairing();
         host.PairButton = pairButton;
 
-        Grid.SetColumn(input, 0);
+        Grid.SetColumn(inputHost, 0);
         Grid.SetColumn(pairButton, 1);
-        pairRow.Children.Add(input);
+        pairRow.Children.Add(inputHost);
         pairRow.Children.Add(pairButton);
         pairCard.Child = pairRow;
         root.Children.Add(pairCard);
@@ -400,30 +478,89 @@ internal static class Views
         return scroll;
     }
 
+    // Mirrors ShareContentView in macos/MichaelClip/Views/DevicesViews.swift.
+    public static UIElement ShareScreen()
+    {
+        var root = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        root.Children.Add(new TextBlock
+        {
+            Text = "\uE72D",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 40,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        root.Children.Add(new TextBlock
+        {
+            Text = L10n.ShareTab,
+            FontSize = 22,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 18, 0, 12)
+        });
+        var link = new TextBlock
+        {
+            Text = Brand.Homepage,
+            FontSize = 14,
+            Foreground = (Brush)Application.Current.Resources["Primary"],
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Cursor = Cursors.Hand,
+            TextDecorations = TextDecorations.Underline
+        };
+        link.MouseLeftButtonUp += (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Brand.Homepage) { UseShellExecute = true }); }
+            catch { /* no browser available */ }
+        };
+        root.Children.Add(link);
+        return root;
+    }
+
+    // Mirrors AboutContentView in macos/MichaelClip/Views/DevicesViews.swift.
     public static UIElement AboutScreen()
     {
-        var root = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        var root = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        root.Children.Add(new TextBlock
+        {
+            Text = "\uE946",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 56,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["Primary"]
+        });
         root.Children.Add(new TextBlock
         {
             Text = Brand.AppName,
-            FontSize = 26,
-            FontWeight = FontWeights.SemiBold
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 14, 0, 0)
+        });
+        root.Children.Add(new TextBlock
+        {
+            Text = $"{L10n.Version}: {Brand.Version} ({Brand.Revision})",
+            Style = (Style)Application.Current.Resources["Muted"],
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+        root.Children.Add(new TextBlock
+        {
+            Text = Brand.Copyright,
+            Style = (Style)Application.Current.Resources["Muted"],
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 0)
         });
         root.Children.Add(new TextBlock
         {
             Text = Brand.Tagline,
             Style = (Style)Application.Current.Resources["Muted"],
-            Margin = new Thickness(0, 4, 0, 16)
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = $"{L10n.Version}: {Brand.Version} ({Brand.Revision})",
-            Margin = new Thickness(0, 0, 0, 4)
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = Brand.Copyright,
-            Style = (Style)Application.Current.Resources["Muted"]
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(24, 28, 24, 0)
         });
         return root;
     }

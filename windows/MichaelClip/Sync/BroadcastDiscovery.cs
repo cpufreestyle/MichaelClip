@@ -69,19 +69,18 @@ public sealed class BroadcastDiscovery : IDisposable
                 // Answer the probe so the peer learns about us too.
                 SendAnswer(host);
 
+                // The UDP probe port is NOT the peer's sync HTTP port. On the
+                // Mac, the real CrossPaste app can own 13129, forcing this
+                // app to fall back to an ephemeral port. Pairing/push must go
+                // to the port the peer actually advertises, so resolve it
+                // once over HTTP before recording the peer.
                 lock (gate)
                 {
-                    if (!found.ContainsKey(peerName))
-                    {
-                        found[peerName] = new BroadcastPeer(peerName, host, ProbePort);
-                    }
-                    else
-                    {
-                        found[peerName] = new BroadcastPeer(peerName, host, ProbePort);
-                    }
+                    found[peerName] = new BroadcastPeer(peerName, host, 0);
                 }
-                Log.Info($"found peer {peerName} at {host}");
+                Log.Info($"found peer {peerName} at {host}, resolving sync port");
                 PeersChanged?.Invoke();
+                _ = ResolvePeerPortAsync(peerName, host);
             }
             catch (Exception ex) when (listener != null)
             {
@@ -93,6 +92,48 @@ public sealed class BroadcastDiscovery : IDisposable
                 break;
             }
         }
+    }
+
+    /// Broadcast discovery only carries a name and an address: the probe port
+    /// is fixed at 13129 on every platform, while the sync HTTP server may
+    /// bind a neighbour or an ephemeral port when 13129 is taken. Probe the
+    /// same candidate range the Windows server uses and read /sync/syncInfo;
+    /// its port field is the authoritative value. Only accept a record whose
+    /// device name matches, so our own server answering on 13129 is ignored.
+    private async Task ResolvePeerPortAsync(string peerName, string host)
+    {
+        var candidates = new List<int> { ProbePort };
+        for (var p = ProbePort + 1; p <= ProbePort + 5; p++) candidates.Add(p);
+        // macOS falls back to an OS-assigned ephemeral port. The first
+        // ephemeral port on macOS is 49152; include a small window so a
+        // fallback listener can still be found when TXT records are missing.
+        for (var p = 49152; p <= 49156; p++) candidates.Add(p);
+
+        foreach (var port in candidates)
+        {
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(1));
+                var info = await SyncClient.FetchSyncInfoAsync(host, port, cts.Token);
+                if (info is null) continue;
+                if (!string.Equals(info.EndpointInfo.DeviceName, peerName, StringComparison.Ordinal))
+                    continue;
+
+                var resolvedHost = info.EndpointInfo.PickBestHost() ?? host;
+                lock (gate)
+                {
+                    found[peerName] = new BroadcastPeer(peerName, resolvedHost, port);
+                }
+                Log.Info($"resolved peer {peerName} at {resolvedHost}:{port}");
+                PeersChanged?.Invoke();
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"port probe {host}:{port} failed: {ex.Message}");
+            }
+        }
+        Log.Warn($"could not resolve sync port for {peerName} at {host}");
     }
 
     private void SendProbe()

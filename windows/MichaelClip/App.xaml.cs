@@ -12,7 +12,7 @@ public partial class App : Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            Log.Error($"unhandled: {args.Exception.Message}");
+            Log.Error($"unhandled: {args.Exception}");
             args.Handled = true;
         };
 

@@ -13,19 +13,22 @@ public static class L10n
     private static string T(string en, string zh) => Current == Language.Chinese ? zh : en;
 
     public static string AppName => Brand.AppName;
-    public static string Tagline => T("Cross-device clipboard sync", "跨设备剪贴板同步工具");
+    public static string Tagline => Brand.Tagline;
 
-    // Navigation
-    public static string ClipboardTab => T("Clipboard", "剪贴板");
+    // Navigation — wording matches macos/MichaelClip/L10n.swift.
+    public static string ClipboardTab => T("Pasteboard", "粘贴板");
     public static string ShowMain => T("Show main window", "显示主窗口");
     public static string ShowSearch => T("Show search", "显示搜索");
     public static string DevicesTab => T("Devices", "设备");
     public static string SettingsTab => T("Settings", "设置");
+    public static string ShareTab => T("Share", "分享");
     public static string AboutTab => T("About", "关于");
 
     // Clipboard screen
-    public static string SearchPlaceholder => T("Search clipboard", "搜索粘贴板");
-    public static string AllTypes => T("All", "全部");
+    public static string SearchPlaceholder => T("Search Pasteboard", "搜索粘贴板");
+    public static string PasteboardListening => T("Clipboard Listening", "剪贴板监听");
+    public static string NoPasteboardActivity => T("No pasteboard activity detected yet", "暂无剪贴板活动");
+    public static string AllTypes => T("All Types", "全部类型");
     public static string TypeText => T("Text", "文本");
     public static string TypeUrl => T("Link", "链接");
     public static string TypeHtml => T("Web", "网页");
@@ -58,6 +61,8 @@ public static class L10n
     public static string Sent => T("Sent", "已发送");
     public static string SendFailed => T("Send failed", "发送失败");
     public static string SelectDeviceFirst => T("Select a device first", "请先选择设备");
+    public static string ResolvingPort => T("resolving port…", "正在解析端口…");
+    public static string PortNotReady => T("Peer's sync port is not ready yet. Wait for discovery to finish and try again.", "对方同步端口尚未解析完成，请稍候重试。");
     public static string Forget => T("Forget", "忘记此设备");
 
     // Settings

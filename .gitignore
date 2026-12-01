@@ -27,3 +27,7 @@ windows/**/bin/
 windows/**/obj/
 windows/**/*.user
 *.userprefs
+
+# 本地工作记录与发布产物
+.workbuddy/
+windows/publish/

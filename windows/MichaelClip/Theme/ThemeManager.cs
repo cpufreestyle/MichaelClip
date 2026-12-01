@@ -10,7 +10,8 @@ public enum ThemeMode { System, Light, Dark }
 
 public static class ThemeManager
 {
-    public static ThemeMode Mode { get; set; } = ThemeMode.Dark;
+    // macOS ThemeStore defaults to .system; match that on Windows.
+    public static ThemeMode Mode { get; set; } = ThemeMode.System;
 
     public static void Apply(Window window)
     {

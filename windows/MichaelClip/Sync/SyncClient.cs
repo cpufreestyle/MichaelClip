@@ -17,15 +17,23 @@ public static class SyncClient
     };
 
     public static async Task<SyncInfo?> FetchSyncInfoAsync(string host, int port)
+        => await FetchSyncInfoAsync(host, port, CancellationToken.None);
+
+    public static async Task<SyncInfo?> FetchSyncInfoAsync(
+        string host, int port, CancellationToken cancellationToken)
     {
         try
         {
-            var json = await Http.GetStringAsync($"http://{host}:{port}/sync/syncInfo");
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"http://{host}:{port}/sync/syncInfo");
+            using var response = await Http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
             return JsonSerializer.Deserialize<SyncInfo>(json);
         }
         catch (Exception ex)
         {
-            Log.Warn($"syncInfo fetch failed: {ex.Message}");
+            Log.Warn($"syncInfo fetch {host}:{port} failed: {ex.Message}");
             return null;
         }
     }

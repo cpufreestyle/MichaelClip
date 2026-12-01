@@ -8,6 +8,8 @@ public static class Brand
     public const string Revision = "2544";
     public const string Author = "Michaelqiu";
     public const string BundleId = "com.michaelqiu.clip.windows";
-    public const string Tagline = "Cross-device clipboard sync";
-    public const string Copyright = $"© 2026 {Author}";
+    // Matches macos/MichaelClip/Brand.swift.
+    public const string Tagline = "跨设备剪贴板同步工具";
+    public const string Homepage = "https://github.com/michaelqiu";
+    public const string Copyright = $"© 2026 {Author}. All rights reserved.";
 }
