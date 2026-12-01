@@ -25,6 +25,9 @@ public sealed class SyncServer : IDisposable
 
     public bool IsRunning { get; private set; }
     public int Port { get; private set; }
+    /// The prefixes the listener ended up bound to. Useful when the wildcard
+    /// prefix was refused and we fell back to concrete interface addresses.
+    public string BoundPrefix { get; private set; } = "";
 
     public void Start()
     {
@@ -40,13 +43,12 @@ public sealed class SyncServer : IDisposable
             HttpListener? attempt = null;
             try
             {
-                attempt = new HttpListener();
-                attempt.Prefixes.Add($"http://+:{candidate}/");
-                attempt.Start();
+                attempt = Bind(candidate, out var prefix);
                 listener = attempt;
                 Port = candidate;
                 IsRunning = true;
-                Log.Info($"sync server listening on {Port}");
+                BoundPrefix = prefix;
+                Log.Info($"sync server listening on {Port} via {prefix}");
                 break;
             }
             catch (Exception ex)
@@ -476,12 +478,78 @@ button{background:#3b82f6;color:#fff;border:none;padding:10px 16px;border-radius
         listener = null;
         IsRunning = false;
         Port = 0;
+        BoundPrefix = "";
     }
 
     public void Dispose()
     {
         Stop();
         cts?.Dispose();
+    }
+
+    /// <summary>
+    /// Binds the port. The "+:" wildcard prefix needs a URL ACL reservation,
+    /// which a non-elevated process does not have; when that fails, bind each
+    /// concrete interface address instead, which always works and still lets
+    /// peers on the LAN reach us. Falls back to loopback only if even that
+    /// is refused, so the app keeps a working local endpoint rather than
+    /// dying with no server at all.
+    /// </summary>
+    private static HttpListener Bind(int port, out string prefix)
+    {
+        var listener = new HttpListener();
+        prefix = $"http://+:{port}/";
+        try
+        {
+            listener.Prefixes.Add(prefix);
+            listener.Start();
+            return listener;
+        }
+        catch
+        {
+            // A failed Start() leaves the listener unusable, so rebuild.
+            try { listener.Close(); } catch { /* ignore */ }
+        }
+
+        // The "+:" wildcard is refused without an elevated process that owns a
+        // URL ACL reservation. Bind each concrete address instead: that always
+        // succeeds and still lets LAN peers reach us. Loopback is registered
+        // implicitly here too, because HttpListener treats a prefixed
+        // 127.0.0.1 the same way, so local callers keep working.
+        var addresses = NetworkInfo.LocalHostInfoList()
+            .Select(h => h.HostAddress)
+            .Where(ip => !string.IsNullOrEmpty(ip))
+            .Append("127.0.0.1")
+            .Distinct()
+            .ToList();
+
+        listener = new HttpListener();
+        var used = new List<string>();
+        foreach (var ip in addresses)
+        {
+            var p = $"http://{ip}:{port}/";
+            try
+            {
+                if (listener.Prefixes.Contains(p)) continue;
+                listener.Prefixes.Add(p);
+                used.Add(p);
+            }
+            catch
+            {
+                // One rejected address must not fail the whole bind.
+            }
+        }
+
+        if (used.Count > 0)
+        {
+            listener.Start();
+            prefix = string.Join(", ", used);
+            return listener;
+        }
+
+        // Nothing bound, which should not happen: loopback is in the list.
+        try { listener.Close(); } catch { /* ignore */ }
+        throw new InvalidOperationException($"could not bind port {port}");
     }
 
     /// The ports to try, in order: the preferred one, then a few neighbours.

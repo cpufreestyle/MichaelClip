@@ -30,14 +30,43 @@ public partial class App : Application
                 Services.ClipboardService.Shared.WriteToClipboard(item);
             }
         };
-        SyncServer.Shared.Start();
-        // Discovery can be turned off in Settings → Network.
-        if (SettingsStore.GetBool("discovery", true))
+        // HttpListener.Start() can block on first use of a URL prefix: Windows
+        // has to create the reservation, and without an elevated process the
+        // "+:" prefix either needs a pre-created ACL reservation or the call
+        // stalls. Running it inline froze the whole UI thread here, which the
+        // user saw as a window stuck on a spinner. Everything that talks to
+        // the network is started off the dispatcher so a slow or blocked
+        // listener can never freeze the window.
+        System.Threading.Tasks.Task.Run(() =>
         {
-            MdnsBrowser.Shared.Start();
-            BroadcastDiscovery.Shared.Start();
-        }
-        Services.ClipboardService.Shared.Start();
+            try
+            {
+                SyncServer.Shared.Start();
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"sync server start failed: {ex.Message}");
+            }
+            finally
+            {
+                // The remaining services are safe on the UI thread, but they
+                // run after the server so the advertised port is already known.
+                // Discovery can be turned off in Settings → Network.
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (SettingsStore.GetBool("discovery", true))
+                    {
+                        // The responder makes this machine discoverable. Windows
+                        // never registers _crosspasteService._tcp through the OS,
+                        // so without it no other platform finds us in their device list.
+                        MdnsResponder.Shared.Start();
+                        MdnsBrowser.Shared.Start();
+                        BroadcastDiscovery.Shared.Start();
+                    }
+                    Services.ClipboardService.Shared.Start();
+                }, DispatcherPriority.Background);
+            }
+        });
 
         if (e.Args.Length >= 2 && e.Args[0] == "--send")
         {
@@ -101,6 +130,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        MdnsResponder.Shared.Stop();
         SyncServer.Shared.Stop();
         MdnsBrowser.Shared.Stop();
         BroadcastDiscovery.Shared.Stop();
