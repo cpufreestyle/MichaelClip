@@ -1185,6 +1185,24 @@ curl http://172.16.20.248:13129/sync/syncInfo
 需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
 本地网络」授权，且改完必须完全退出应用再启动。
 
+## 8.16 InteropTests 区分真机互通与进程内自检（2026-12-02）
+
+远端那次提交把 `tests/InteropTests.cs` 改成硬编码 127.0.0.1 的进程内 peer，
+导致它**永远 ALL PASS**，看起来像跨平台互通已验证，实际没碰过任何真机。
+本轮改为三段：
+
+1. 目标选择：`MC_INTEROP_HOST` / `MC_INTEROP_PORT` 环境变量 >
+   内置默认 `172.16.20.247:13129`。
+2. 目标在线 → 跑真正的跨机配对 + 推送 + 回读，结尾打
+   `ALL PASS (real interop with <host>:<port>)`。
+3. 目标离线 → 起一个进程内 SyncServer 做**协议自检**，结尾显式打
+   `PROTOCOL SELF-CHECK PASS — real interop SKIPPED (...)`，**不再**混进
+   "PASS" 行，exit 0。
+
+这样绿字不再冒充跨机验证：离线时明确写 SKIP 并提示把 peer 拉起来、
+用 `MC_INTEROP_HOST` 指定。离线实测（Mac 未启动）：自检 10 项全 PASS +
+SKIP 标记；目标可指定（`.249` 在线时可切真机）。
+
 ## 8.15 Windows UI 打磨 + 内存/CPU 优化（2026-12-01）
 
 ### 实测数据（同机同口径，8 核 / 150% DPI）
