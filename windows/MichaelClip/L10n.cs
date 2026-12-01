@@ -1,3 +1,5 @@
+using MichaelClip.Sync;
+
 namespace MichaelClip;
 
 // MARK: - Localization, mirrors L10n on the Apple side
@@ -8,7 +10,30 @@ public enum Language { English, Chinese }
 
 public static class L10n
 {
-    public static Language Current { get; set; } = Language.Chinese;
+    private const string Key = "language";
+    private static Language current = Language.Chinese;
+
+    // Persisted like the macOS build's UserDefaults entry, so the choice
+    // survives a restart instead of silently falling back to Chinese.
+    public static Language Current
+    {
+        get => current;
+        set
+        {
+            current = value;
+            SettingsStore.Set(Key, value.ToString());
+        }
+    }
+
+    /// Reads the persisted language. Call once at startup.
+    public static void Load()
+    {
+        var raw = SettingsStore.GetString(Key);
+        if (Enum.TryParse<Language>(raw, true, out var stored))
+        {
+            current = stored;
+        }
+    }
 
     private static string T(string en, string zh) => Current == Language.Chinese ? zh : en;
 

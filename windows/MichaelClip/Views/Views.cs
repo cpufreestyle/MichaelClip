@@ -675,8 +675,19 @@ internal static class Views
             IsChecked = SettingsStore.GetBool("discovery", true),
             VerticalAlignment = VerticalAlignment.Center
         };
-        discoveryToggle.Checked += (_, _) => SettingsStore.Set("discovery", true);
-        discoveryToggle.Unchecked += (_, _) => SettingsStore.Set("discovery", false);
+        discoveryToggle.Checked += (_, _) =>
+        {
+            SettingsStore.Set("discovery", true);
+            MdnsBrowser.Shared.Start();
+            BroadcastDiscovery.Shared.Start();
+        };
+        discoveryToggle.Unchecked += (_, _) =>
+        {
+            SettingsStore.Set("discovery", false);
+            MdnsBrowser.Shared.Stop();
+            BroadcastDiscovery.Shared.Stop();
+            host.ReloadDevices();
+        };
         AddRight(discoveryRow, discoveryToggle);
         root.Children.Add(discoveryRow);
 

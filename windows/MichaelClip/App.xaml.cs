@@ -13,6 +13,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Restore the persisted theme and language before any window loads.
+        L10n.Load();
+        Theme.ThemeManager.Load();
+
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Error($"unhandled: {args.Exception}");
@@ -27,8 +31,12 @@ public partial class App : Application
             }
         };
         SyncServer.Shared.Start();
-        MdnsBrowser.Shared.Start();
-        BroadcastDiscovery.Shared.Start();
+        // Discovery can be turned off in Settings → Network.
+        if (SettingsStore.GetBool("discovery", true))
+        {
+            MdnsBrowser.Shared.Start();
+            BroadcastDiscovery.Shared.Start();
+        }
         Services.ClipboardService.Shared.Start();
 
         if (e.Args.Length >= 2 && e.Args[0] == "--send")

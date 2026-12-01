@@ -51,6 +51,7 @@ public sealed class PasteStore
             {
                 items.RemoveAt(items.Count - 1);
             }
+            EnforceStorageLimitLocked();
             Items.Clear();
             Items.AddRange(items);
             Save();
@@ -62,6 +63,29 @@ public sealed class PasteStore
     public List<PasteData> All()
     {
         lock (gate) return items.ToList();
+    }
+
+    /// Drops the oldest rows until the store fits maxStorageMB. Mirrors the
+    /// macOS storage settings: once the cap is exceeded, trim down to
+    /// (cap × cleanupPercent/100) so the file does not churn on every paste.
+    private void EnforceStorageLimitLocked()
+    {
+        var maxMb = SettingsStore.GetInt("maxStorageMB", 2000);
+        if (maxMb <= 0) return;
+
+        var cap = (long)maxMb * 1024 * 1024;
+        var total = items.Sum(p => p.Size);
+        if (total <= cap) return;
+
+        var percent = SettingsStore.GetInt("cleanupPercent", 30);
+        if (percent is < 10 or > 90) percent = 30;
+        var target = cap * percent / 100;
+
+        while (items.Count > 0 && total > target)
+        {
+            total -= items[^1].Size;
+            items.RemoveAt(items.Count - 1);
+        }
     }
 
     public void Remove(long id)

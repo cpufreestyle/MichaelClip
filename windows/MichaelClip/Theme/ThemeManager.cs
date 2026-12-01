@@ -1,4 +1,5 @@
 using System.Windows;
+using MichaelClip.Sync;
 
 namespace MichaelClip.Theme;
 
@@ -10,8 +11,30 @@ public enum ThemeMode { System, Light, Dark }
 
 public static class ThemeManager
 {
-    // macOS ThemeStore defaults to .system; match that on Windows.
-    public static ThemeMode Mode { get; set; } = ThemeMode.System;
+    private const string Key = "themeMode";
+    private static ThemeMode mode = ThemeMode.System;
+
+    // macOS ThemeStore defaults to .system and persists the choice in
+    // UserDefaults; store it in settings.json so a restart keeps it.
+    public static ThemeMode Mode
+    {
+        get => mode;
+        set
+        {
+            mode = value;
+            SettingsStore.Set(Key, value.ToString());
+        }
+    }
+
+    /// Reads the persisted choice. Call once at startup, before Apply().
+    public static void Load()
+    {
+        var raw = SettingsStore.GetString(Key);
+        if (Enum.TryParse<ThemeMode>(raw, true, out var stored))
+        {
+            mode = stored;
+        }
+    }
 
     public static void Apply(Window window)
     {
