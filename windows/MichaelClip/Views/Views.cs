@@ -40,15 +40,6 @@ internal static class Views
         hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         hg.VerticalAlignment = VerticalAlignment.Stretch;
 
-        hg.Children.Add(new TextBlock
-        {
-            Text = "\uE721",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
-        });
-
         var search = new TextBox
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -111,8 +102,41 @@ internal static class Views
         void UpdateHint() => hint.Visibility = string.IsNullOrEmpty(search.Text)
             ? Visibility.Visible : Visibility.Collapsed;
         search.LostFocus += (_, _) => UpdateHint();
+
+        // Magnifier + field + clear button inside one rounded pill: the field
+        // used to be transparent and borderless, so it read as stray text
+        // floating in the header.
+        var magnifier = new TextBlock
+        {
+            Text = "\uE721",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(11, 0, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        var pillGrid = new Grid();
+        pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        pillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(magnifier, 0);
         Grid.SetColumn(searchHost, 1);
-        hg.Children.Add(searchHost);
+        pillGrid.Children.Add(magnifier);
+        pillGrid.Children.Add(searchHost);
+
+        var searchPill = new Border
+        {
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Height = 36,
+            MaxWidth = 460,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 16, 0),
+            Child = pillGrid
+        };
+        Grid.SetColumn(searchPill, 1);
+        hg.Children.Add(searchPill);
 
         var listening = new CheckBox
         {
@@ -212,13 +236,20 @@ internal static class Views
         {
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Margin = new Thickness(20, 0, 20, 20),
+            Margin = new Thickness(20, 0, 20, 16),
+            Padding = new Thickness(0, 0, 6, 0),
             ItemTemplate = (DataTemplate)Application.Current.Resources["PasteCard"],
             AllowDrop = true,
             // Cards must span the full row: the default Left alignment sized
             // each card to its text, which looked ragged.
             ItemContainerStyle = ListItemStyle()
         };
+        // Without this the ItemsPresenter measures with infinite width and
+        // TextTrimming never kicks in: long pastes produced a horizontal
+        // scrollbar instead of an ellipsis.
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
+        ScrollViewer.SetCanContentScroll(list, true);
         list.Drop += (_, e) =>
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
@@ -231,7 +262,10 @@ internal static class Views
         {
             if (list.SelectedItem is PasteCardVm vm)
             {
-                Clipboard.SetText(vm.Data.Item.Text ?? "");
+                // Go through the service so images land on the clipboard as
+                // images: the old SetText("") cleared the clipboard whenever
+                // the selected row was not text.
+                Services.ClipboardService.Shared.WriteToClipboard(vm.Data.Item);
                 host.FlashCopy();
             }
         };
@@ -240,23 +274,32 @@ internal static class Views
         var emptyPanel = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
         };
         emptyPanel.Children.Add(new TextBlock
         {
             Text = "\uE8FD",
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 32,
+            FontSize = 40,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+            Foreground = (Brush)Application.Current.Resources["Outline"]
         });
         emptyPanel.Children.Add(new TextBlock
         {
             Text = L10n.NoPasteboardActivity,
-            FontSize = 22,
+            FontSize = 15,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 14, 0, 0),
             Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        emptyPanel.Children.Add(new TextBlock
+        {
+            Text = L10n.SearchPlaceholder,
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["Outline"]
         });
         host.ClipboardEmpty = emptyPanel;
 
@@ -287,7 +330,13 @@ internal static class Views
             Foreground = (Brush)Application.Current.Resources["OnSurface"],
             VerticalAlignment = VerticalAlignment.Center
         });
-        var statusDot = new Ellipse { Width = 8, Height = 8, Fill = (Brush)Application.Current.Resources["Success"] };
+        var statusDot = new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = (Brush)Application.Current.Resources["Success"],
+            Margin = new Thickness(12, 0, 0, 0)
+        };
         var statusText = new TextBlock
         {
             Text = $"{L10n.ServerListening} {SyncServer.Shared.Port}",
@@ -374,7 +423,11 @@ internal static class Views
         // Pairing input row
         var pairCard = Card();
         var pairRow = new Grid();
-        pairRow.ColumnDefinitions.Add(new ColumnDefinition());
+        // Label · input · button. The old layout put the input in the
+        // right-aligned column, which left the whole left half of the card
+        // empty and made the field look like it belonged to nothing.
+        pairRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        pairRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         pairRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         // WPF TextBox.Tag does not render as placeholder text. Mirror the
@@ -415,10 +468,24 @@ internal static class Views
         pairButton.Click += (_, _) => host.SubmitPairing();
         host.PairButton = pairButton;
 
-        Grid.SetColumn(inputHost, 0);
-        Grid.SetColumn(pairButton, 1);
-        AddRight(pairRow, inputHost);
-        AddRight(pairRow, pairButton);
+        Grid.SetColumn(inputHost, 1);
+        Grid.SetColumn(pairButton, 2);
+        inputHost.VerticalAlignment = VerticalAlignment.Center;
+        inputHost.HorizontalAlignment = HorizontalAlignment.Left;
+        inputHost.MinWidth = 150;
+        inputHost.Margin = new Thickness(0, 0, 8, 0);
+
+        var pairLabel = new TextBlock
+        {
+            Text = L10n.PairWithDevice,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 14, 0)
+        };
+        Grid.SetColumn(pairLabel, 0);
+
+        pairRow.Children.Add(pairLabel);
+        pairRow.Children.Add(inputHost);
+        pairRow.Children.Add(pairButton);
         pairCard.Child = pairRow;
         root.Children.Add(pairCard);
 
@@ -898,8 +965,51 @@ internal static class Views
         AddRight(alipayRow, alipayText);
         root.Children.Add(alipayRow);
 
+        Cardify(root);
         scroll.Content = root;
         return scroll;
+    }
+
+    /// Regroups the flat settings list into one rounded card per section.
+    /// Rows are built exactly as before; this pass only moves them into a
+    /// container, so a new setting still just appends to the list.
+    private static void Cardify(StackPanel root)
+    {
+        var children = root.Children.Cast<UIElement>().ToList();
+        root.Children.Clear();
+
+        StackPanel? card = null;
+        void OpenCard()
+        {
+            var border = new Border
+            {
+                Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+                BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(16, 6, 16, 6),
+                Margin = new Thickness(20, 0, 20, 14)
+            };
+            card = new StackPanel();
+            border.Child = card;
+            root.Children.Add(border);
+        }
+
+        foreach (var child in children)
+        {
+            if (child is TextBlock { Tag: "section" } caption)
+            {
+                caption.Margin = new Thickness(22, 14, 0, 8);
+                caption.FontSize = 11;
+                caption.FontWeight = FontWeights.SemiBold;
+                root.Children.Add(caption);
+                OpenCard();
+                continue;
+            }
+
+            if (card == null) OpenCard();
+            card!.Children.Add(child);
+        }
     }
 
     // Mirrors ShareContentView in macos/MichaelClip/Views/DevicesViews.swift.
@@ -1036,6 +1146,7 @@ internal static class Views
     private static TextBlock Section(string title) => new()
     {
         Text = title,
+        Tag = "section",
         FontSize = 12,
         FontWeight = FontWeights.SemiBold,
         Margin = new Thickness(0, 12, 0, 8),
@@ -1048,7 +1159,10 @@ internal static class Views
     /// paint the widget over the label.
     private static Grid SettingRow(string label)
     {
-        var grid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+        // Uniform 44 px rows: without a MinHeight the row height followed
+        // whichever control happened to be tallest, which made the list look
+        // ragged (a 32 px combo next to a 28 px slider).
+        var grid = new Grid { Margin = new Thickness(0, 2, 0, 2), MinHeight = 44 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var text = new TextBlock

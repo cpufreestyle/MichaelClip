@@ -34,29 +34,38 @@ public sealed class PasteStore
     {
         lock (gate)
         {
-            // A capture and a received push can describe the same content
-            // within a second of each other. Without this the list fills with
-            // duplicates when the relay echoes a paste back.
-            if (items.Count > 0)
+            // Same content, any age: Windows' own clipboard history treats a
+            // repeat copy as "bring the existing row back to the top" rather
+            // than a new entry. Before this, copying the same line twice a
+            // minute apart produced two identical cards (the log showed
+            // triplicate rows), and a peer echo produced two.
+            var existingIndex = items.FindIndex(p => p.Hash == data.Hash && p.Hash.Length > 0);
+            if (existingIndex == 0)
             {
-                var first = items[0];
-                if (first.Hash == data.Hash && Math.Abs(first.CreateTime - data.CreateTime) < 2000)
-                {
-                    return;
-                }
+                items[0].CreateTime = data.CreateTime;
+                Items[0].CreateTime = data.CreateTime;
             }
-
-            items.Insert(0, data);
-            while (items.Count > MaxItems)
+            else if (existingIndex > 0)
             {
-                items.RemoveAt(items.Count - 1);
+                var existing = items[existingIndex];
+                existing.CreateTime = data.CreateTime;
+                items.RemoveAt(existingIndex);
+                Items.RemoveAt(existingIndex);
+                items.Insert(0, existing);
+                Items.Insert(0, existing);
             }
-            EnforceStorageLimitLocked();
-            Items.Clear();
-            Items.AddRange(items);
-            Save();
+            else
+            {
+                // Both lists stay in lockstep, so the mirror is updated in
+                // place instead of Clear + AddRange. Copying 500 rows on every
+                // copy was pure allocation and made the bound list look reset.
+                items.Insert(0, data);
+                Items.Insert(0, data);
+                TrimLocked();
+            }
         }
 
+        ScheduleSave();
         Changed?.Invoke();
     }
 
@@ -68,8 +77,15 @@ public sealed class PasteStore
     /// Drops the oldest rows until the store fits maxStorageMB. Mirrors the
     /// macOS storage settings: once the cap is exceeded, trim down to
     /// (cap × cleanupPercent/100) so the file does not churn on every paste.
-    private void EnforceStorageLimitLocked()
+    /// Trims both lists in lockstep: item count first, then the storage cap.
+    private void TrimLocked()
     {
+        while (items.Count > MaxItems)
+        {
+            items.RemoveAt(items.Count - 1);
+            Items.RemoveAt(Items.Count - 1);
+        }
+
         var maxMb = SettingsStore.GetInt("maxStorageMB", 2000);
         if (maxMb <= 0) return;
 
@@ -85,20 +101,33 @@ public sealed class PasteStore
         {
             total -= items[^1].Size;
             items.RemoveAt(items.Count - 1);
+            Items.RemoveAt(Items.Count - 1);
         }
     }
 
     public void Remove(long id)
     {
+        bool removed;
         lock (gate)
         {
             var idx = items.FindIndex(p => p.Id == id);
-            if (idx < 0) return;
-            items.RemoveAt(idx);
-            Items.Clear();
-            Items.AddRange(items);
-            Save();
+            removed = idx >= 0;
+            if (removed)
+            {
+                items.RemoveAt(idx);
+                if (idx < Items.Count && Items[idx].Id == id)
+                {
+                    Items.RemoveAt(idx);
+                }
+                else
+                {
+                    var mirror = Items.FirstOrDefault(p => p.Id == id);
+                    if (mirror != null) Items.Remove(mirror);
+                }
+            }
         }
+        if (!removed) return;
+        ScheduleSave();
         Changed?.Invoke();
     }
 
@@ -108,22 +137,72 @@ public sealed class PasteStore
         {
             items.Clear();
             Items.Clear();
+            saveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
             try
             {
                 if (File.Exists(StoreFile)) File.Delete(StoreFile);
             }
             catch { /* best effort */ }
-            Changed?.Invoke();
         }
+        Changed?.Invoke();
+    }
+
+    // Writing the whole history is O(history). Doing it inline on every copy
+    // froze the UI for a few dozen milliseconds and threw away a large string
+    // each time, so the write is coalesced: one save per burst of changes,
+    // off the UI thread, into a temp file that is then swapped in.
+    private Timer? saveTimer;
+
+    private void ScheduleSave()
+    {
+        var timer = saveTimer;
+        if (timer == null)
+        {
+            lock (gate)
+            {
+                saveTimer ??= new Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+                timer = saveTimer;
+            }
+        }
+        try
+        {
+            timer.Change(700, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutting down.
+        }
+    }
+
+    /// Forces a pending write. Called on exit so a copy made a moment before
+    /// quitting is not lost to the debounce window.
+    public void Flush()
+    {
+        try
+        {
+            saveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        Save();
     }
 
     private void Save()
     {
+        string json;
+        lock (gate)
+        {
+            json = JsonSerializer.Serialize(items);
+        }
         try
         {
             var dir = Path.GetDirectoryName(StoreFile)!;
             Directory.CreateDirectory(dir);
-            File.WriteAllText(StoreFile, JsonSerializer.Serialize(items));
+            var temp = StoreFile + ".tmp";
+            File.WriteAllText(temp, json);
+            File.Move(temp, StoreFile, overwrite: true);
         }
         catch (Exception ex)
         {

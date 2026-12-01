@@ -177,47 +177,114 @@ public sealed class BroadcastDiscovery : IDisposable
         Log.Warn($"could not resolve sync port for {peerName} at {host}");
     }
 
-    private static bool IsLocalAddress(IPAddress address)
+    private bool IsLocalAddress(IPAddress address)
     {
         if (IPAddress.IsLoopback(address)) return true;
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+
+        // Enumerating the NICs on every received packet was a measurable cost
+        // on a chatty network: a probe storm meant dozens of
+        // GetAllNetworkInterfaces calls per second. The set changes rarely, so
+        // it is cached for half a minute.
+        var now = DateTime.UtcNow;
+        var set = localAddresses;
+        if (set == null || (now - localAddressesAt).TotalSeconds > 30)
         {
-            if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+            var fresh = new HashSet<IPAddress>();
+            try
             {
-                if (ua.Address.Equals(address)) return true;
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        fresh.Add(ua.Address);
+                    }
+                }
             }
+            catch
+            {
+                // Fall through with whatever was collected.
+            }
+            localAddresses = set = fresh;
+            localAddressesAt = now;
         }
-        return false;
+        return set.Contains(address);
     }
+
+    private HashSet<IPAddress>? localAddresses;
+    private DateTime localAddressesAt;
 
     private void SendProbe()
     {
-        var payload = Encoding.UTF8.GetBytes(Magic + "|" + DeviceIdentity.DeviceName);
-        foreach (var target in NetworkInfo.BroadcastTargets())
+        var payload = ProbePayload();
+        foreach (var target in BroadcastTargetsCached())
         {
             Send(payload, target);
         }
     }
 
+    /// NIC enumeration is not free; the broadcast set changes only when the
+    /// network does, so it is cached for half a minute.
+    private List<string> BroadcastTargetsCached()
+    {
+        var now = DateTime.UtcNow;
+        if (broadcastTargets != null && (now - broadcastTargetsAt).TotalSeconds < 30)
+        {
+            return broadcastTargets;
+        }
+        broadcastTargetsAt = now;
+        return broadcastTargets = NetworkInfo.BroadcastTargets();
+    }
+
+    private List<string>? broadcastTargets;
+    private DateTime broadcastTargetsAt;
+
     private void SendAnswer(string host)
     {
-        var payload = Encoding.UTF8.GetBytes(Magic + "|" + DeviceIdentity.DeviceName);
-        Send(payload, host);
+        Send(ProbePayload(), host);
     }
+
+    /// The probe body is identical for every send; building it once removes an
+    /// allocation per target per tick.
+    private byte[] ProbePayload()
+    {
+        var name = DeviceIdentity.DeviceName;
+        var cached = probePayload;
+        if (cached != null && probePayloadName == name) return cached;
+        probePayloadName = name;
+        return probePayload = Encoding.UTF8.GetBytes(Magic + "|" + name);
+    }
+
+    private byte[]? probePayload;
+    private string probePayloadName = "";
 
     private void Send(byte[] payload, string host)
     {
         try
         {
-            using var client = new UdpClient { EnableBroadcast = true };
+            UdpClient client;
+            lock (sendGate)
+            {
+                // One long-lived socket instead of a new UdpClient (handle +
+                // buffers + finalizer) per packet, several times a minute.
+                sender ??= new UdpClient { EnableBroadcast = true };
+                client = sender;
+            }
             client.Send(payload, payload.Length, new IPEndPoint(IPAddress.Parse(host), ProbePort));
         }
         catch (Exception ex)
         {
             Log.Warn($"broadcast send to {host} failed: {ex.Message}");
+            lock (sendGate)
+            {
+                sender?.Dispose();
+                sender = null;
+            }
         }
     }
+
+    private readonly object sendGate = new();
+    private UdpClient? sender;
 
     public List<BroadcastPeer> Peers
     {
@@ -234,6 +301,11 @@ public sealed class BroadcastDiscovery : IDisposable
         timer = null;
         try { listener?.Close(); } catch { /* ignore */ }
         listener = null;
+        lock (sendGate)
+        {
+            sender?.Dispose();
+            sender = null;
+        }
         lock (gate) found.Clear();
     }
 

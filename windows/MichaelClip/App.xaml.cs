@@ -9,6 +9,9 @@ namespace MichaelClip;
 
 public partial class App : Application
 {
+    /// Set by --shot <path>: the main window saves itself as a PNG, then quits.
+    public static string? ShotPath { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -74,6 +77,14 @@ public partial class App : Application
             _ = System.Threading.Tasks.Task.Run(() => SendFileFromCommandLine(filePath));
         }
 
+        // Dev aid: --shot <png> renders the window once and exits, so a change
+        // to the visual tree can be reviewed (or diffed) without a person at
+        // the keyboard. Combined with --screen <name> it captures any page.
+        for (var i = 0; i + 1 < e.Args.Length; i++)
+        {
+            if (e.Args[i] == "--shot") ShotPath = e.Args[i + 1];
+        }
+
         
         // Global shortcuts. Started after the server so a failed hook does not
         // stop sync from working: the listener reports the failure and the app
@@ -94,7 +105,9 @@ public partial class App : Application
     {
         if (sender is MenuItem { DataContext: PasteCardVm vm })
         {
-            Clipboard.SetText(vm.Data.Item.Text ?? "");
+            // Route through the service so image items are written as images
+            // and the self-write is suppressed (no duplicate on the list).
+            Services.ClipboardService.Shared.WriteToClipboard(vm.Data.Item);
             (MainWindow as MainWindow)?.FlashCopy();
         }
     }
@@ -130,6 +143,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // The store writes on a debounce; flush so the last copy survives a
+        // quit that happens inside that window.
+        PasteStore.Shared.Flush();
         MdnsResponder.Shared.Stop();
         SyncServer.Shared.Stop();
         MdnsBrowser.Shared.Stop();

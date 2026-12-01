@@ -1,6 +1,9 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using MichaelClip.Models;
 using MichaelClip.Sync;
 
@@ -24,29 +27,99 @@ public sealed class ClipboardService : IDisposable
     private string lastHash = "";
     private bool ownWrite;
 
+    // Event-driven clipboard watching. Polling every 500 ms meant two
+    // ContainsImage/GetText calls plus an MD5 of the whole text per second,
+    // forever, even when the clipboard never changed. AddClipboardFormatListener
+    // posts WM_CLIPBOARDUPDATE only on a real change, so an idle app costs
+    // nothing. The timer below stays as a safety net when the listener cannot
+    // be registered.
+    private const int WmClipboardUpdate = 0x031D;
+    private IntPtr listenerHwnd;
+    private HwndSource? listenerSource;
+    private DispatcherTimer? debounce;
+
     public bool IsEnabled { get; set; } = true;
 
     public void Start()
     {
-        if (timer != null) return;
-        timer = new System.Timers.Timer(500) { AutoReset = true };
-        timer.Elapsed += (_, _) => Poll();
-        timer.Start();
-    }
+        if (listenerSource != null || timer != null) return;
 
-    private void Poll()
-    {
-        if (!IsEnabled) return;
-
-        PasteData? captured = null;
-        var dedupKey = "";
         try
         {
-            // Must run on the UI thread: the clipboard is an STA resource.
-            System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+            var p = new HwndSourceParameters("MichaelClipClipboardListener")
             {
-                captured = CaptureFromClipboard(out dedupKey);
-            });
+                Width = 0,
+                Height = 0,
+                WindowStyle = 0
+            };
+            listenerSource = new HwndSource(p);
+            listenerSource.AddHook(WndProc);
+            listenerHwnd = listenerSource.Handle;
+            if (!AddClipboardFormatListener(listenerHwnd))
+            {
+                throw new InvalidOperationException("AddClipboardFormatListener failed");
+            }
+            Log.Info("clipboard listener: event driven");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"clipboard listener unavailable ({ex.Message}); falling back to polling");
+            listenerSource?.Dispose();
+            listenerSource = null;
+            timer = new System.Timers.Timer(800) { AutoReset = true };
+            timer.Elapsed += (_, _) => PollFromTimer();
+            timer.Start();
+        }
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmClipboardUpdate)
+        {
+            // A single copy can raise several updates (text + image formats),
+            // so coalesce the burst before reading the clipboard once.
+            if (debounce == null)
+            {
+                debounce = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(80)
+                };
+                debounce.Tick += (_, _) =>
+                {
+                    debounce!.Stop();
+                    CaptureNow();
+                };
+            }
+            debounce.Stop();
+            debounce.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    /// Polling fallback: marshal to the STA UI thread and capture.
+    private void PollFromTimer()
+    {
+        if (!IsEnabled) return;
+        try
+        {
+            System.Windows.Application.Current?.Dispatcher.Invoke(CaptureNow);
+        }
+        catch
+        {
+            // Clipboard busy: the next tick retries.
+        }
+    }
+
+    /// Reads the clipboard once on the UI thread and publishes a new paste.
+    private void CaptureNow()
+    {
+        if (!IsEnabled || listenerSource == null && timer == null) return;
+
+        PasteData? captured;
+        string dedupKey;
+        try
+        {
+            captured = CaptureFromClipboard(out dedupKey);
         }
         catch
         {
@@ -84,7 +157,7 @@ public sealed class ClipboardService : IDisposable
                 {
                     dedupKey = PasteItem.HashOf(Convert.ToBase64String(png));
                     if (dedupKey == lastHash) return null;
-                    return BuildImagePaste(png);
+                    return BuildImagePaste(png, dedupKey);
                 }
             }
         }
@@ -118,7 +191,7 @@ public sealed class ClipboardService : IDisposable
 
     /// Encodes a WPF bitmap to PNG and writes it under images/ with the same
     /// folder layout the macOS client uses: images/{appInstanceId}/{day}/{id}/.
-    private PasteData? BuildImagePaste(byte[] png)
+    private PasteData? BuildImagePaste(byte[] png, string contentHash)
     {
         try
         {
@@ -147,7 +220,7 @@ public sealed class ClipboardService : IDisposable
                         Name = fileName,
                         Type = "file",
                         Size = png.LongLength,
-                        Hash = PasteItem.HashOf(Convert.ToBase64String(png))
+                        Hash = contentHash
                     }
                 },
                 Identifiers = "image/x-java-image"
@@ -279,7 +352,25 @@ public sealed class ClipboardService : IDisposable
         timer?.Stop();
         timer?.Dispose();
         timer = null;
+
+        debounce?.Stop();
+        debounce = null;
+
+        if (listenerHwnd != IntPtr.Zero)
+        {
+            RemoveClipboardFormatListener(listenerHwnd);
+            listenerHwnd = IntPtr.Zero;
+        }
+        listenerSource?.RemoveHook(WndProc);
+        listenerSource?.Dispose();
+        listenerSource = null;
     }
 
     public void Dispose() => Stop();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 }

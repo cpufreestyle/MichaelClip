@@ -47,15 +47,29 @@
 
         <Style x:Key="NavButton" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
-            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Padding" Value="12,9" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6"
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="8"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <!-- Accent pill: the only element that moves
+                                     between rows, so it reads as a selection
+                                     cursor rather than a filled block. -->
+                                <Border x:Name="Accent" Grid.Column="0" Width="3" Height="16"
+                                        CornerRadius="2" Margin="0,0,9,0"
+                                        Background="{DynamicResource Primary}"
+                                        VerticalAlignment="Center"
+                                        Visibility="Hidden" />
+                                <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -65,7 +79,9 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background"
                                         Value="{DynamicResource PrimaryContainer}" />
+                                <Setter TargetName="Accent" Property="Visibility" Value="Visible" />
                                 <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -132,6 +148,270 @@
             <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
         </Style>
 
+        <!-- Slim overlay scrollbars. The stock WPF bar is a chunky grey gutter
+             with arrow buttons; this one is a 6 px rounded thumb with no
+             arrows, which is what the macOS build looks like. -->
+        <Style x:Key="SlimScrollThumb" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Bar" Background="{DynamicResource Outline}"
+                                CornerRadius="3" Margin="2" Opacity="0.55" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bar" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="Bar" Property="Opacity" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SlimPageButton" TargetType="RepeatButton">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="MinWidth" Value="10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SlimPageButton}"
+                                                  Command="ScrollBar.PageUpCommand" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SlimScrollThumb}" />
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SlimPageButton}"
+                                                  Command="ScrollBar.PageDownCommand" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Width" Value="Auto" />
+                                <Setter Property="MinWidth" Value="0" />
+                                <Setter Property="Height" Value="10" />
+                                <Setter Property="MinHeight" Value="10" />
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                                <Setter TargetName="PART_Track" Property="Orientation" Value="Horizontal" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Checkbox: 18 px rounded box, accent fill with a check glyph. The
+             stock control is a 13 px square with a hard black tick, which
+             looked out of place next to the rounded cards. -->
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5"
+                                    Background="Transparent"
+                                    BorderBrush="{DynamicResource Outline}"
+                                    BorderThickness="1.5"
+                                    VerticalAlignment="Center" />
+                            <TextBlock x:Name="Tick" Grid.Column="0" Text="&#xE73E;"
+                                       FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                       Foreground="{DynamicResource OnPrimary}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                            <ContentPresenter Grid.Column="1" Margin="9,0,0,0"
+                                              VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush"
+                                        Value="{DynamicResource Primary}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background"
+                                        Value="{DynamicResource Primary}" />
+                                <Setter TargetName="Box" Property="BorderBrush"
+                                        Value="{DynamicResource Primary}" />
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Slider: 4 px track, accent fill on the used side, 16 px ring thumb. -->
+        <Style TargetType="Slider">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Height="28" MinWidth="120">
+                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                    Background="{DynamicResource SurfaceContainerHighest}" />
+                            <Track x:Name="PART_Track" VerticalAlignment="Center">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" CornerRadius="2"
+                                                        Background="{DynamicResource Primary}" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="16" Height="16" Focusable="False">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Width="16" Height="16"
+                                                         Fill="{DynamicResource SurfaceBright}"
+                                                         Stroke="{DynamicResource Primary}"
+                                                         StrokeThickness="2" />
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4" Background="Transparent" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6"
+                                Margin="4,2" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{DynamicResource SurfaceContainerHigh}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{DynamicResource PrimaryContainer}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ComboBox: flat rounded field with a chevron, popup with the same
+             rounding. -->
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="PART_Toggle" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
+                                                      RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="{DynamicResource SurfaceContainerHigh}"
+                                                BorderBrush="{DynamicResource OutlineVariant}"
+                                                BorderThickness="1" CornerRadius="7">
+                                            <Path Grid.Column="1" HorizontalAlignment="Right"
+                                                  VerticalAlignment="Center" Margin="0,0,11,0"
+                                                  Data="M 0 0 L 4.5 4.5 L 9 0"
+                                                  Stroke="{DynamicResource OnSurfaceVariant}"
+                                                  StrokeThickness="1.4" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush"
+                                                        Value="{DynamicResource Outline}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Selection"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              Margin="11,0,30,0" VerticalAlignment="Center" />
+                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   Focusable="False" PopupAnimation="Fade">
+                                <Border Background="{DynamicResource SurfaceBright}"
+                                        BorderBrush="{DynamicResource OutlineVariant}"
+                                        BorderThickness="1" CornerRadius="9"
+                                        Margin="0,4,0,0" Padding="0,4"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="Muted" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
         </Style>
@@ -140,8 +420,28 @@
              context menu (copy / delete / favorite). -->
         <DataTemplate x:Key="PasteCard">
             <Border x:Name="Card" Background="{DynamicResource SurfaceContainer}"
-                    CornerRadius="8" Padding="0" Margin="0,0,0,8"
+                    BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="10" Padding="0" Margin="0,0,0,6" Height="56"
                     Cursor="Hand">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+                        <Setter Property="BorderBrush" Value="Transparent" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}"
+                                         Value="True">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+                            </DataTrigger>
+                            <!-- Selection wins over hover: later trigger, same property. -->
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                         Value="True">
+                                <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Border.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="{x:Static MichaelClip:L10n.CopyPaste}" Click="CopyPaste_Click" />
@@ -155,36 +455,39 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <!-- left colour icon chip by type -->
-                    <Border x:Name="TypeIconChip" Grid.Column="0" Width="28" Height="28"
-                            CornerRadius="8" VerticalAlignment="Center"
+                    <Border x:Name="TypeIconChip" Grid.Column="0" Width="32" Height="32"
+                            CornerRadius="9" VerticalAlignment="Center"
                             Background="{Binding TypeColor, Mode=OneWay}"
-                            Margin="16,0,12,0">
+                            Margin="14,0,12,0">
                         <TextBlock x:Name="TypeIcon" Text="{Binding TypeIcon, Mode=OneWay}"
                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
                                    Foreground="{DynamicResource OnPrimary}"
                                    VerticalAlignment="Center" HorizontalAlignment="Center" />
                     </Border>
                     <!-- title + meta -->
-                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                        <TextBlock Text="{Binding Item.Text, Mode=OneWay}"
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding Title, Mode=OneWay}"
                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                   Foreground="{DynamicResource OnSurface}" FontSize="13" />
-                        <TextBlock Style="{StaticResource Muted}" FontSize="11" Margin="0,3,0,0">
-                            <Run Text="{Binding Source, Mode=OneWay}" />
-                            <Run Text=" · " />
-                            <Run Text="{Binding Type, Mode=OneWay}" />
-                            <Run Text=" · " />
-                            <Run Text="{Binding Size, Mode=OneWay}" />
-                            <Run Text=" B" />
-                        </TextBlock>
+                                   Foreground="{DynamicResource OnSurface}" FontSize="13"
+                                   ToolTip="{Binding Text, Mode=OneWay}" />
+                        <TextBlock Style="{StaticResource Muted}" FontSize="11" Margin="0,3,0,0"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                   Text="{Binding Subtitle, Mode=OneWay}" />
                     </StackPanel>
+                    <!-- relative time, right aligned, muted -->
+                    <TextBlock Grid.Column="2" Text="{Binding Time, Mode=OneWay}"
+                               Style="{StaticResource Muted}" FontSize="11"
+                               VerticalAlignment="Center" Margin="0,0,6,0"
+                               TextTrimming="CharacterEllipsis" MaxWidth="120" />
                     <!-- hover share button -->
-                    <Button x:Name="ShareBtn" Grid.Column="2" Content="&#xE72D;"
+                    <Button x:Name="ShareBtn" Grid.Column="3" Content="&#xE72D;"
                             FontFamily="Segoe MDL2 Assets" FontSize="12"
-                            Width="32" Height="32" Margin="0,0,16,0"
+                            Width="30" Height="30" Margin="0,0,12,0"
                             VerticalAlignment="Center"
+                            ToolTip="{x:Static MichaelClip:L10n.SharePaste}"
                             Click="SharePaste_Click">
                         <Button.Style>
                             <!-- Share button appears on row hover, like the

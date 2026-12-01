@@ -39,9 +39,15 @@ public sealed class SubnetScanner
         await gate.WaitAsync();
         try
         {
-            var prefixes = NetworkInfo.LocalHostInfoList()
+            var infos = NetworkInfo.LocalHostInfoList();
+            var prefixes = infos
                 .Select(h => h.HostAddress)
                 .Where(a => !string.IsNullOrWhiteSpace(a))
+                // APIPA (169.254/16) means DHCP failed on that adapter: there
+                // is no usable network behind it, so sweeping its /24 is pure
+                // waste. This machine reports four such adapters, which made a
+                // sweep cover three /24s instead of the one real LAN.
+                .Where(a => !a.StartsWith("169.254.", StringComparison.Ordinal))
                 .Select(a =>
                 {
                     var parts = a.Split('.');
@@ -56,7 +62,7 @@ public sealed class SubnetScanner
             // Our own listener answers on every local address; probing those
             // just wastes ticks (and used to surface our own virtual adapters
             // as phantom peers).
-            var localAddresses = NetworkInfo.LocalHostInfoList()
+            var localAddresses = infos
                 .Select(h => h.HostAddress)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -81,30 +87,69 @@ public sealed class SubnetScanner
         }
     }
 
+    /// <summary>Outcome of one TCP connect attempt.</summary>
+    private enum Probe
+    {
+        /// The port answered (or actively rejected) our connection.
+        Answered,
+        /// Nothing came back inside the budget: the address is dead.
+        TimedOut
+    }
+
     private async Task ProbeHostAsync(string host, SemaphoreSlim sem)
     {
         foreach (var port in Ports)
         {
-            await sem.WaitAsync();
-            var reachable = false;
+            var (outcome, open) = await TryConnectAsync(host, port, sem);
+
+            // A timeout means no host at this address at all. Trying the other
+            // ten ports would burn another 280 ms each, which is what made a
+            // sweep of a mostly empty /24 take seconds and allocate a timer per
+            // attempt. Stop at the first silent address; only an explicit
+            // rejection (host is up, port closed) is worth another port.
+            if (outcome == Probe.TimedOut) return;
+
+            if (!open) continue;
+            if (await TryRegisterAsync(host, port)) return;
+        }
+    }
+
+    private static async Task<(Probe Outcome, bool Open)> TryConnectAsync(
+        string host, int port, SemaphoreSlim sem)
+    {
+        await sem.WaitAsync();
+        try
+        {
+            using var tcp = new TcpClient();
+            using var cts = new CancellationTokenSource(ConnectTimeout);
             try
             {
-                using var tcp = new TcpClient();
-                var connect = tcp.ConnectAsync(host, port);
-                var finished = await Task.WhenAny(connect, Task.Delay(ConnectTimeout));
-                reachable = finished == connect && tcp.Connected;
+                // Cancellation aborts the pending connect, so no Timer object
+                // is allocated per probe the way Task.Delay did.
+                await tcp.ConnectAsync(host, port, cts.Token);
+                return (Probe.Answered, tcp.Connected);
+            }
+            catch (Exception) when (cts.IsCancellationRequested)
+            {
+                return (Probe.TimedOut, false);
+            }
+            catch (SocketException ex)
+            {
+                // Only a refusal (or a reset) proves the address is live.
+                // HostUnreachable / NetworkUnreachable mean nothing answered,
+                // which is the same conclusion as a timeout.
+                var alive = ex.SocketErrorCode is SocketError.ConnectionRefused
+                    or SocketError.ConnectionReset;
+                return (alive ? Probe.Answered : Probe.TimedOut, false);
             }
             catch
             {
-                // Connection refused / host down: nothing to do.
+                return (Probe.Answered, false);
             }
-            finally
-            {
-                sem.Release();
-            }
-
-            if (!reachable) continue;
-            if (await TryRegisterAsync(host, port)) return;
+        }
+        finally
+        {
+            sem.Release();
         }
     }
 

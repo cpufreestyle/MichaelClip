@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Data;
 using MichaelClip.Models;
@@ -12,7 +13,23 @@ namespace MichaelClip.Views;
 public partial class MainWindow : Window
 {
     private readonly CollectionViewSource view = new();
+
+    /// Live card collection bound to the list. Kept in sync by id so the
+    /// ListBox keeps its scroll offset and containers across updates.
+    private readonly System.Collections.ObjectModel.ObservableCollection<PasteCardVm> cards = new();
+    private readonly Dictionary<long, PasteCardVm> cardCache = new();
+
     private PasteType? selectedType;
+
+    /// Signature of what the device screen currently shows, so the refresh
+    /// path can skip rebuilding an unchanged list.
+    private string deviceSignature = "";
+
+    /// Coalesces bursts of discovery events into one render.
+    private readonly System.Windows.Threading.DispatcherTimer deviceReloadDebounce = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(160)
+    };
 
     public PasteType? SelectedType
     {
@@ -43,6 +60,19 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         PasteStore.Shared.Changed += OnStoreChanged;
+        view.Source = cards;
+        view.View.Filter = FilterCard;
+
+        // Discovery pushes instead of being polled: the mDNS browser and the
+        // UDP prober both raise a change event, and the list renders once per
+        // burst rather than on a fixed timer.
+        MdnsBrowser.Shared.DevicesChanged += OnDevicesChanged;
+        BroadcastDiscovery.Shared.PeersChanged += OnDevicesChanged;
+        deviceReloadDebounce.Tick += (_, _) =>
+        {
+            deviceReloadDebounce.Stop();
+            ReloadDevices();
+        };
 
         AppName = Brand.AppName;
         Tagline = Brand.Tagline;
@@ -58,7 +88,42 @@ public partial class MainWindow : Window
             ReloadAll();
             StartRefreshTimer();
             ApplyStartupScreen();
+
+            if (App.ShotPath is { Length: > 0 } shot)
+            {
+                // One layout pass after the screen switch, then dump the window
+                // to PNG and quit. Used by the UI checks, see --shot.
+                Dispatcher.BeginInvoke(new Action(() => CaptureTo(shot)),
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
         };
+    }
+
+    /// Renders the window to a PNG. Only reachable via --shot <path>.
+    private void CaptureTo(string path)
+    {
+        try
+        {
+            UpdateLayout();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var w = Math.Max(1, (int)Math.Round(ActualWidth * dpi.DpiScaleX));
+            var h = Math.Max(1, (int)Math.Round(ActualHeight * dpi.DpiScaleY));
+            var rtb = new RenderTargetBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY,
+                PixelFormats.Pbgra32);
+            rtb.Render(this);
+
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            using var stream = System.IO.File.Create(path);
+            encoder.Save(stream);
+            Sync.Log.Info($"shot saved {path} ({w}x{h})");
+        }
+        catch (Exception ex)
+        {
+            Sync.Log.Warn($"shot failed: {ex.Message}");
+        }
+
+        Application.Current.Shutdown();
     }
 
     /// <summary>
@@ -133,6 +198,9 @@ public partial class MainWindow : Window
         }
         else if (nav == NavDevices)
         {
+            // A fresh screen means a fresh panel: clear the signature so the
+            // list is drawn even though the underlying devices did not change.
+            deviceSignature = "";
             ReloadDevices();
         }
     }
@@ -183,18 +251,56 @@ public partial class MainWindow : Window
     {
         if (ClipboardList == null) return;
 
-        // The store is a plain list, so refresh the view whenever it changes
-        // rather than relying on collection-change notifications.
-        view.Source = PasteStore.Shared.Items.Select(p => new PasteCardVm(p)).ToList();
-        view.View.Filter = _ => true;
+        // The card list is kept as a live collection and synced by id: the old
+        // version rebuilt every PasteCardVm and replaced the whole ItemsSource
+        // on each copy, which reset the scroll position, destroyed the
+        // containers and allocated 500 objects per keystroke of clipboard use.
         ClipboardList.ItemsSource = view.View;
-        view.View.Refresh();
+        SyncCards(PasteStore.Shared.All());
 
         if (ClipboardEmpty != null)
         {
-            ClipboardEmpty.Visibility = PasteStore.Shared.Items.Count == 0
+            ClipboardEmpty.Visibility = cards.Count == 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+        }
+    }
+
+    /// Turns the store snapshot into the minimum set of collection edits.
+    private void SyncCards(List<PasteData> source)
+    {
+        var live = new HashSet<long>(source.Count);
+        foreach (var p in source) live.Add(p.Id);
+
+        for (var i = cards.Count - 1; i >= 0; i--)
+        {
+            if (live.Contains(cards[i].Id)) continue;
+            cardCache.Remove(cards[i].Id);
+            cards.RemoveAt(i);
+        }
+
+        for (var i = 0; i < source.Count; i++)
+        {
+            var data = source[i];
+            if (cardCache.TryGetValue(data.Id, out var vm) && vm.CreatedAt != data.CreateTime)
+            {
+                // Same id, newer timestamp: the row moved back to the top, so
+                // its cached "3 分钟前" text has to be rebuilt.
+                cards.Remove(vm);
+                cardCache.Remove(data.Id);
+                vm = null;
+            }
+
+            if (vm == null)
+            {
+                vm = new PasteCardVm(data);
+                cardCache[data.Id] = vm;
+            }
+
+            var current = cards.IndexOf(vm);
+            if (current == i) continue;
+            if (current >= 0) cards.Move(current, i);
+            else cards.Insert(i, vm);
         }
     }
 
@@ -212,18 +318,13 @@ public partial class MainWindow : Window
         if (ClipboardList == null) return;
 
         var q = query?.Trim() ?? "";
-        var type = selectedType;
+        if (q == filterQuery && filterType == selectedType) return;
+        filterQuery = q;
+        filterType = selectedType;
 
-        view.View.Filter = obj =>
-        {
-            if (obj is not PasteCardVm vm) return false;
-            var data = vm.Data;
-            if (type is { } t && data.Type != t) return false;
-            if (q.Length == 0) return true;
-            return (data.Item.Text?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
-                || (data.Item.Url?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
-                || (data.Item.Html?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
-        };
+        // One predicate instance reused by the view instead of a fresh lambda
+        // closure per keystroke, and no needless Refresh when nothing changed.
+        view.View.Filter = FilterCard;
 
         if (ClipboardEmpty != null)
         {
@@ -231,6 +332,18 @@ public partial class MainWindow : Window
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
+    }
+
+    private string filterQuery = "";
+    private PasteType? filterType;
+
+    private bool FilterCard(object obj)
+    {
+        if (obj is not PasteCardVm vm) return false;
+        var data = vm.Data;
+        if (filterType is { } t && data.Type != t) return false;
+        if (filterQuery.Length == 0) return true;
+        return data.Matches(filterQuery);
     }
 
     public void FlashCopy() { /* reserved for a copy confirmation toast */ }
@@ -242,19 +355,68 @@ public partial class MainWindow : Window
         SearchBox?.SelectAll();
     }
 
-    public void ReloadDevices()
+    /// Snapshot of everything the device screen renders. Comparing it against the
+    /// last render is far cheaper than rebuilding the tree, and it keeps the
+    /// scroll position and hover state intact while nothing changes.
+    private string DeviceListSignature()
+    {
+        var sb = new System.Text.StringBuilder(256);
+        foreach (var d in MdnsBrowser.Shared.Devices)
+        {
+            sb.Append(d.Id).Append('|')
+              .Append(d.ResolvedHost).Append('|')
+              .Append(d.ResolvedPort).Append('|')
+              .Append(d.Endpoint.EndpointInfo.DeviceName).Append('|')
+              .Append(d.Endpoint.EndpointInfo.Platform?.Name).Append('\n');
+        }
+        foreach (var p in BroadcastDiscovery.Shared.Peers)
+        {
+            sb.Append("udp:").Append(p.Name).Append('|').Append(p.Host).Append('|').Append(p.Port).Append('\n');
+        }
+        foreach (var k in KnownPeers.All)
+        {
+            sb.Append("known:").Append(k.DeviceId).Append('|').Append(k.Host).Append('|').Append(k.Port).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    /// Raised from discovery threads; marshal once and coalesce.
+    private void OnDevicesChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(OnDevicesChanged));
+            return;
+        }
+        if (DevicesPanel == null) return;   // not on the devices page
+        deviceReloadDebounce.Stop();
+        deviceReloadDebounce.Start();
+    }
+
+    public void ReloadDevices(bool force = false)
     {
         if (DevicesPanel == null || PairedPanel == null) return;
+
+        // The refresh timer used to rebuild both panels every three seconds,
+        // which allocated a full visual tree (and four event handlers per row)
+        // each tick. Render only when the observable state actually changed.
+        var signature = DeviceListSignature();
+        if (!force && signature == deviceSignature) return;
+        deviceSignature = signature;
+
         MdnsBrowser.Shared.ExpireScanned();
         DevicesPanel.Children.Clear();
         PairedPanel.Children.Clear();
 
         var header = new TextBlock
         {
-            Text = L10n.Browsing + " _crosspasteService._tcp …",
-            Style = (Style)Resources["Muted"],
+            Text = L10n.Browsing + "   _crosspasteService._tcp",
             FontSize = 11,
-            Margin = new Thickness(0, 0, 0, 8)
+            // Explicit colours rather than the shared "Muted" style: a style
+            // looked up through Resources on the window does not resolve here,
+            // and a null Style reset the text to the default size.
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            Margin = new Thickness(0, 2, 0, 8)
         };
         DevicesPanel.Children.Add(header);
 
@@ -264,9 +426,9 @@ public partial class MainWindow : Window
             .ToList();
 
         // Track ids *and* addresses: mDNS reports a device id while the UDP
-            // path only knows a name, so comparing the two namespaces directly
-            // let the same host appear twice.
-            var seen = new HashSet<string>();
+        // path only knows a name, so comparing the two namespaces directly
+        // let the same host appear twice.
+        var seen = new HashSet<string>();
         var seenHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var device in MdnsBrowser.Shared.Devices)
         {
@@ -294,8 +456,9 @@ public partial class MainWindow : Window
             DevicesPanel.Children.Add(new TextBlock
             {
                 Text = L10n.NoDevices,
-                Style = (Style)Resources["Muted"],
-                Margin = new Thickness(0, 4, 0, 0)
+                FontSize = 12,
+                Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+                Margin = new Thickness(2, 4, 0, 8)
             });
         }
 
@@ -305,8 +468,8 @@ public partial class MainWindow : Window
             PairedPanel.Children.Add(new TextBlock
             {
                 Text = L10n.PairedDevices,
-                Style = (Style)Resources["Muted"],
                 FontSize = 11,
+                Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
                 Margin = new Thickness(0, 0, 0, 8)
             });
 
@@ -327,7 +490,7 @@ public partial class MainWindow : Window
                 var send = new Button
                 {
                     Content = L10n.SendClipboard,
-                    Style = (Style)Resources["AccentButton"],
+                    Style = (Style)Application.Current.Resources["AccentButton"],
                     Margin = new Thickness(8, 0, 0, 0)
                 };
                 var h = peer.Host;
@@ -339,7 +502,7 @@ public partial class MainWindow : Window
                 forget.Click += (_, _) =>
                 {
                     KnownPeers.Forget(id);
-                    ReloadDevices();
+                    ReloadDevices(force: true);
                 };
 
                 Grid.SetColumn(label, 0);
@@ -359,13 +522,14 @@ public partial class MainWindow : Window
         var card = new Border
         {
             Background = (Brush)Resources["SurfaceContainer"],
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(14),
+            BorderBrush = (Brush)Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 10, 14, 10),
             Margin = new Thickness(0, 0, 0, 8)
         };
 
         var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -379,43 +543,67 @@ public partial class MainWindow : Window
             "macOS" => "\uE7F4",     // Devices
             _ => "\uE7F4"
         };
-        left.Children.Add(new TextBlock
+        var icon = new Border
         {
-            Text = iconText,
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 18,
-            Foreground = (Brush)Resources["Primary"],
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(9),
+            Background = (Brush)Resources["PrimaryContainer"],
+            Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0)
-        });
-        var textStack = new StackPanel();
-        textStack.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
+            Child = new TextBlock
+            {
+                Text = iconText,
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 16,
+                Foreground = (Brush)Resources["Primary"],
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        left.Children.Add(icon);
+
+        var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         textStack.Children.Add(new TextBlock
         {
-            Text = portSuffix != null ? $"{host}:{portSuffix}" : $"{host}:{port}",
-            Style = (Style)Resources["Muted"],
-            FontSize = 11,
-            Margin = new Thickness(0, 2, 0, 0)
+            Text = name,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis
         });
-        left.Children.Add(textStack);
-        left.VerticalAlignment = VerticalAlignment.Center;
 
-        // right: status dot
-        var statusText = portSuffix ?? (port > 0 ? "online" : "");
-        var dot = new Ellipse
+        // Address line: host and port read as one unit; while the port is still
+        // being resolved the old code produced "172.16.20.249:正在解析端口…",
+        // which looked like a broken address.
+        var address = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+        address.Children.Add(new Ellipse
         {
-            Width = 8,
-            Height = 8,
+            Width = 6,
+            Height = 6,
             Fill = port > 0 ? (Brush)Resources["Success"] : (Brush)Resources["Warning"],
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(0, 0, 6, 0),
             ToolTip = port > 0 ? L10n.Online : L10n.ResolvingPort
-        };
+        });
+        address.Children.Add(new TextBlock
+        {
+            Text = port > 0 ? $"{host}:{port}" : $"{host} · {(portSuffix ?? L10n.ResolvingPort)}",
+            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        textStack.Children.Add(address);
+        left.Children.Add(textStack);
 
         // actions
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var select = new Button { Content = L10n.Pair };
-        select.Click += (_, _) =>
+        var select = new Button
+        {
+            Content = L10n.Pair,
+            Padding = new Thickness(12, 5, 12, 5),
+            Visibility = port > 0 ? Visibility.Visible : Visibility.Collapsed
+        };
+        var selectButton = select;
+        selectButton.Click += (_, _) =>
         {
             if (PairingInput != null)
             {
@@ -427,12 +615,13 @@ public partial class MainWindow : Window
             SelectedAppId = appId;
             SelectedDeviceId = deviceId;
         };
-        actions.Children.Add(select);
+        actions.Children.Add(selectButton);
 
         var send = new Button
         {
             Content = L10n.SendClipboard,
             Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(12, 5, 12, 5),
             IsEnabled = port > 0
         };
         var h = host;
@@ -441,10 +630,8 @@ public partial class MainWindow : Window
         actions.Children.Add(send);
 
         Grid.SetColumn(left, 0);
-        Grid.SetColumn(dot, 1);
-        Grid.SetColumn(actions, 2);
+        Grid.SetColumn(actions, 1);
         row.Children.Add(left);
-        row.Children.Add(dot);
         row.Children.Add(actions);
 
         card.Child = row;
@@ -518,23 +705,34 @@ public partial class MainWindow : Window
     {
         var timer = new System.Windows.Threading.DispatcherTimer
         {
-            Interval = TimeSpan.FromSeconds(3)
+            Interval = TimeSpan.FromSeconds(5)
         };
         var ticks = 0;
         timer.Tick += (_, _) =>
         {
-            if (PairingCodeText != null && PairingCodeText.Text != PairingCode.Shared.Current)
+            var code = PairingCode.Shared.Current;
+            if (PairingCodeText != null && PairingCodeText.Text != code)
             {
-                PairingCodeText.Text = PairingCode.Shared.Current;
+                PairingCodeText.Text = code;
             }
-            ReloadDevices();
 
-            // mDNS and the UDP probe both need multicast/broadcast to survive
-            // the access point. When it does not, fall back to a plain TCP
-            // sweep of our own /24: once shortly after start, then each
-            // minute. Skipped when the user turned subnet scan off.
+            // Drops scanned peers that stopped answering. Raises DevicesChanged
+            // only when something actually expired, so the list refreshes
+            // through the same path as a fresh discovery.
+            MdnsBrowser.Shared.ExpireScanned();
+
             ticks++;
-            if (SettingsStore.GetBool("subnetScan", true) && (ticks == 2 || ticks % 20 == 0))
+
+            // The TCP sweep is the expensive fallback. Sweep every 30 s while
+            // the device page is open (so the list feels live) and once every
+            // five minutes otherwise: an idle app should not be poking 254
+            // addresses a minute in the background.
+            if (!SettingsStore.GetBool("subnetScan", true)) return;
+            var devicesVisible = NavDevices.IsChecked == true
+                && IsVisible
+                && WindowState != WindowState.Minimized;
+            var due = devicesVisible ? ticks % 6 == 0 : ticks == 2 || ticks % 60 == 0;
+            if (due)
             {
                 _ = Sync.SubnetScanner.Shared.ScanAsync();
             }

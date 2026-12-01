@@ -24,12 +24,13 @@ MichaelClip 是四端剪贴板同步工具：
 | Sync/MdnsBrowser | 自研 mDNS PTR 查询 + HTTP 取 SyncInfo（不用 PTR 里的 TXT） |
 | Sync/KeyboardKeys | JNativeHook 编码键表 + Win32→JNH 翻译表 |
 | Sync/ShortcutKeys | 十个快捷键动作、默认值、持久化、标签 |
-| Sync/BroadcastDiscovery | UDP 广播兜底，与 Android/macOS 同协议 |
-| Services/ClipboardService | STA 线程轮询 NSPasteboard 对应物 |
+| Sync/BroadcastDiscovery | UDP 广播兜底，与 Android/macOS 同协议；socket 复用、网卡信息缓存 30s |
+| Sync/SubnetScanner | 第三层发现：扫本机 /24 的 13129/13130-34/49152-56，首次超时即跳过该主机剩余端口 |
+| Services/ClipboardService | 事件驱动剪贴板监听（`AddClipboardFormatListener` + `WM_CLIPBOARDUPDATE`），注册失败退回轮询 |
 | Services/GlobalKeyboardListener | WH_KEYBOARD_LL 全局钩子、粘贴抑制、编辑模式 |
 | Services/ShortcutActions | 每个快捷键动作的处理器 |
-| Theme | Dark/Light.xaml 资源字典 + ThemeManager |
-| Views | MainWindow 代码后置，四个屏幕
+| Theme | Dark/Light.xaml 资源字典 + ThemeManager（必须并入 `Application.Resources`，否则代码里取画刷为 null，文字不渲染） |
+| Views | MainWindow 代码后置，四个屏幕；`--shot <png> [--screen name]` 把窗口渲染成 PNG 供验收 |
 
 ## macOS 端模块
 

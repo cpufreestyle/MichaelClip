@@ -54,6 +54,7 @@ public static class L10n
     public static string PasteboardListening => T("Clipboard Listening", "剪贴板监听");
     public static string NoPasteboardActivity => T("No pasteboard activity detected yet", "暂无剪贴板活动");
     public static string AllTypes => T("All Types", "全部类型");
+    public static string SharePaste => T("Share this item", "分享此条");
     public static string TypeText => T("Text", "文本");
     public static string TypeUrl => T("Link", "链接");
     public static string TypeHtml => T("Web", "网页");
@@ -75,6 +76,7 @@ public static class L10n
     // Devices screen
     public static string LocalPairingCode => T("This device's pairing code", "本机配对码");
     public static string PairingCodeHint => T("6-digit pairing code", "6 位配对码");
+    public static string PairWithDevice => T("Pair a device", "配对设备");
     public static string Pair => T("Pair", "配对");
     public static string RotateCode => T("New code", "换一个");
     public static string SendClipboard => T("Send clipboard", "发送剪贴板");

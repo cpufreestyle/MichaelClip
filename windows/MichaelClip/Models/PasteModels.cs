@@ -72,6 +72,19 @@ public sealed class PasteData
     [JsonPropertyName("pasteSearchContent")] public string? SearchContent { get; set; }
     [JsonPropertyName("pasteState")] public int State { get; set; } = 1;
     [JsonPropertyName("remote")] public bool Remote { get; set; }
+
+    /// Case-insensitive filter used by the list and the search window. Kept
+    /// here so both call sites share one definition instead of rebuilding the
+    /// same three-part predicate.
+    public bool Matches(string query)
+    {
+        if (string.IsNullOrEmpty(query)) return true;
+        return (Item.Text?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (Item.Url?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (Item.Html?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (SearchContent?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (Source?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
 }
 
 /// Mirrors the per-file descriptor macOS/iOS send inside fileInfoTreeMap.

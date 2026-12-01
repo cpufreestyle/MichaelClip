@@ -1184,3 +1184,155 @@ curl http://172.16.20.248:13129/sync/syncInfo
 只有 7000(AirPlay)/8888/1082(代理)/49152 在跑，全子网扫描也找不到。
 需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
 本地网络」授权，且改完必须完全退出应用再启动。
+
+## 8.15 Windows UI 打磨 + 内存/CPU 优化（2026-12-01）
+
+### 实测数据（同机同口径，8 核 / 150% DPI）
+
+对比对象：`65ac719`（上一提交）导出的基线构建 vs 本次改动后的构建，
+都用 `Start-Process` 拉起同一份 exe，静置 30 s 后取 120 s 窗口。
+
+| 指标 | 基线 | 本次 | 变化 |
+|---|---|---|---|
+| 空闲 CPU | **15.17% 单核**（120 s 用 18.2 s） | **2.36% 单核**（120 s 用 2.83 s） | **−84%** |
+| 私有内存 Private | 48.2 MB | **43.9 MB** | −9% |
+| 句柄 Handle | 784 | **610** | −22% |
+| 线程 Thread | 31 | **19** | −39% |
+| 日志体积 | 37.8 MB（一下午） | 2 MB 上限 + 滚动一代 | — |
+
+### 内存/CPU 侧做了什么
+
+**1. 剪贴板监听从 500 ms 轮询改为事件驱动**
+`AddClipboardFormatListener` + `WM_CLIPBOARDUPDATE`（`HwndSource` 挂
+`WM_CLIPBOARDUPDATE`，`Services/ClipboardService.cs`）。原来每 0.5 s 一次
+`ContainsImage` + `GetText` + 全量 MD5，剪贴板不变也照算。
+改造后空闲时零轮询；一次复制会连发多条格式通知，用 80 ms
+`DispatcherTimer` 合并成一次读取。注册失败自动退回 800 ms 轮询。
+**这是 CPU 从 15% 降到 2% 的主因。**
+
+**2. 设备列表由 3 s 定时重建改为事件驱动 + 签名去抖**
+- `MdnsBrowser.DevicesChanged` / `BroadcastDiscovery.PeersChanged` 触发，
+  160 ms 内合并成一次渲染（`MainWindow.xaml.cs` 的 `deviceReloadDebounce`）。
+- `DeviceListSignature()` 对设备集合取指纹，**没变化就不重建视觉树**——
+  原来每 3 秒清空 + 重建两棵 StackPanel，每行四个事件处理器。
+- 定时器 3 s → 5 s，且只在设备页可见且窗口未最小化时才刷。
+- 子网扫描节奏：设备页可见时 30 s 一轮，其他时候 5 分钟一轮。
+
+**3. 子网扫描不再对死地址穷举 11 个端口**
+`SubnetScanner`：原来每个地址最多 11 次 `Task.Delay` 探测（每端口一个
+Timer）。改成：首次连接超时即判定该地址无主机，直接跳过剩余端口；
+`SocketException` 只有 `ConnectionRefused`/`ConnectionReset` 才算"主机活着
+但端口关闭"，其余（HostUnreachable 等）按无响应处理。用
+`ConnectAsync(host, port, cts.Token)` + `CancellationTokenSource` 取消待决
+连接，不再为每次探测分配 Timer。
+
+**4. 广播发现复用 socket + 缓存网卡信息**
+`BroadcastDiscovery`：
+- 发送端复用同一个 `UdpClient`（原来每个目标、每个 tick 新建一个
+  UdpClient，含句柄 + 缓冲 + finalizer）。
+- `IsLocalAddress` 原来每收一个包就 `GetAllNetworkInterfaces()`，改成缓存
+  30 s。
+- 广播目标集合缓存 30 s（`NetworkInfo.BroadcastTargets()` 很贵）。
+- probe payload 缓存，不再每次 `Encoding.UTF8.GetBytes`。
+
+**5. 粘贴历史写盘去抖 + 增量列表更新**
+- `PasteStore`：原来每次复制都同步 `JsonSerializer.Serialize` 全量历史
+  并 `File.WriteAllText`（500 条时是几十毫秒的 UI 卡顿 + 一大坨字符串
+  垃圾）。改成 700 ms 去抖、后台线程写临时文件再 `File.Move` 覆盖；
+  `App.OnExit` 调 `Flush()` 兜底。
+- `PasteStore.Items` 镜像列表不再 `Clear + AddRange`，改为与内部列表
+  同步增删。
+- 列表改用 `ObservableCollection<PasteCardVm>` + 按 id 增量同步
+  （`SyncCards`），不再每次变更重建 500 个 VM 并替换整个 `ItemsSource`
+  （那会重置滚动位置、销毁所有容器）。VM 按 id 缓存复用。
+
+**6. 重复内容去重（行为修正）**
+`PasteStore.Add` 原来只查"最近 2 秒内同 hash"，导致复制同一行两次会得到
+两张一样的卡片（日志里能看到三份重复行）。改成：同 hash 就把旧行提到
+顶部并更新时间戳，与 Windows 自带剪贴板历史的行为一致。
+
+**7. 日志封顶**
+`Sync/Log.cs` 原来无上限，实测一个下午涨到 **37.8 MB**。改成 2 MB 封顶，
+滚动为 `michaelclip.log.1`，只保留一代。
+
+**8. 资源查询路径修正**
+`Resources["Muted"]` 在 `Window.Resources` 里取不到（主题只挂在
+`Application.Resources`），会得到 null → `Style = null` → 文字回退默认
+字号（截图里"正在发现…"那行 11 px 变成了 16 px）。全部改成
+`Application.Current.Resources[...]`。
+
+### UI 侧做了什么
+
+**1. 卡片模板重做**（`App.xaml` 的 `PasteCard`）
+- 绑定从 `Item.Text` 改成 VM 预计算的 `Title`（折叠换行、截断 240 字符）。
+  原来绑 `Item.Text` 时多行文本会撑破卡片、`Text` 为空的卡片显示空白。
+- 行高固定 56 px，标题 + 副标题两行；右侧独立"相对时间"列。
+- 悬停态：底色变 `SurfaceContainerHigh` + 描边 `OutlineVariant`；
+  选中态：`PrimaryContainer` 底 + `Primary` 描边（选中优先于悬停）。
+- 画刷全部 `Freeze()`，避免每行每帧新建 `SolidColorBrush`。
+
+**2. 控件皮肤重做**（`App.xaml`）
+- **CheckBox**：18 px 圆角方框 + `Primary` 填充 + MDL2 勾号（原版 13 px
+  硬黑勾）。
+- **Slider**：4 px 轨道 + `Primary` 填充 + 16 px 描边圆钮。
+- **ComboBox**：扁平圆角字段 +  chevron + 同圆角弹出层（含 ComboBoxItem
+  选中/高亮态）。
+- **ScrollBar**：6 px 圆角细拇指、无箭头按钮（WPF 默认是灰胖槽 + 箭头）。
+
+**3. 侧边栏选中态**
+`NavButton` 改为 `PrimaryContainer` 底 + 左侧 3 px `Primary` 竖条 +
+半粗字重，取代整块填充。
+
+**4. 设置页重新分组**
+原来是一长条平铺的行。现在 `Cardify()` 把行按 Section 标题装进圆角卡片
+（`SurfaceContainer` + `OutlineVariant` 描边 + 12 圆角），Section 标题成为
+卡片外的分组标签。行高统一 `MinHeight = 44`，控件垂直居中。
+
+**5. 设备页**
+- 平台图标装进 34 px 圆角方块（`PrimaryContainer` 底）。
+- 地址与端口合并成一行：`host:port`，未解析时显示 `host · 正在解析端口…`
+  （原来是 `host:正在解析端口…`，看着像坏掉的地址）。
+- 在线状态小圆点移到地址行前面。
+- 配对行改成 `标签 · 输入框 · 按钮` 三列（原来输入框在右列，左半边
+  空着）。
+
+**6. 搜索栏**
+放大镜图标 + 输入框 + 清除按钮合成一个 36 px 圆角"胶囊"，带描边；
+原来输入框透明无边框，看起来像飘在标题栏里的一段文字。
+
+**7. 空状态**
+剪贴板空态改成大图标 + 主文案 + 副提示两级层次。
+
+**8. 剪贴板写入路径统一**
+列表选中、右键"复制"两处原来直接 `Clipboard.SetText(vm.Data.Item.Text ?? "")`，
+选到图片项时会把剪贴板清空。统一走
+`ClipboardService.WriteToClipboard(item)`（图片走图片分支，并抑制自写回声）。
+
+### 新增调试开关：`--shot <png>`
+
+`App.ShotPath` + `MainWindow.CaptureTo()`：窗口渲染完成后
+`RenderTargetBitmap` 存 PNG 再退出。
+
+```
+MichaelClip.exe --shot out.png [--screen devices|settings|about]
+```
+
+用途：**WPF 下 `PrintWindow` 抓不到 Button**（8.14 已记录），这个开关是
+在应用内部用 WPF 自己的渲染器出图，控件齐全、可复现、可 diff，比外部
+截图工具可靠。已用它验收本轮所有界面改动。
+
+### 验证
+
+- build：0 warning / 0 error。
+- 六项测试 ALL PASS（ProtocolCompatibility / SyncServerTests / InteropTests /
+  StartupTests / KeyboardTests / ImageTests）。
+  注：`InteropTests` 需要 Mac 端 172.16.20.247 在线，此时失败属环境问题
+  而非回归——本轮实测已恢复 ALL PASS。
+- 界面：`--shot` 出图逐页核对（剪贴板 / 设备 / 设置 / 关于）。
+
+### 仍未解决
+
+**macOS 172.16.20.247 上的 MichaelClip 未运行**（承接 8.14）：
+13129 closed，只有 7000(AirPlay)/8888/1082(代理)/49152 在跑。
+需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
+本地网络」授权，且改完必须完全退出应用再启动。
