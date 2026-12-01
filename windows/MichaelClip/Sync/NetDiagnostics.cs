@@ -31,6 +31,11 @@ public static class NetDiagnostics
         49152, 49153, 49154, 49155, 49156
     };
 
+    /// Ports that belong to other services on a typical Mac/Windows host. Used
+    /// only as controls: if these answer while ours do not, the network is fine
+    /// and our app is being filtered.
+    private static readonly int[] ControlPorts = { 7000, 49152 };
+
     public enum PortState
     {
         /// MichaelClip answered /sync/syncInfo.
@@ -59,6 +64,23 @@ public static class NetDiagnostics
         catch
         {
             return -1;
+        }
+    }
+
+    /// Plain TCP reachability, no HTTP round trip. Used for control ports, whose
+    /// protocol we do not speak and only care about being open or not.
+    private static async Task<bool> ProbeTcpAsync(string host, int port, int connectMs)
+    {
+        using var tcp = new TcpClient();
+        using var cts = new CancellationTokenSource(connectMs);
+        try
+        {
+            await tcp.ConnectAsync(host, port, cts.Token);
+            return tcp.Connected;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -133,10 +155,26 @@ public static class NetDiagnostics
             Line($"  {port,-6}: {p.Detail}");
         }
 
+        // Control probes. These belong to other services (AirPlay, and the
+        // macOS ephemeral range). If they answer while every sync port is
+        // dropped, the network path is fine and something is filtering *our*
+        // app specifically — a very different fix from "the app is not
+        // running", which is what "not found" usually gets blamed on.
+        var controlOpen = 0;
+        foreach (var control in ControlPorts)
+        {
+            var probe = await ProbeTcpAsync(host, control, 900);
+            if (probe) controlOpen++;
+        }
+        if (controlOpen > 0)
+        {
+            Line($"  对照端口: {controlOpen}/{ControlPorts.Length} 个可连（说明网络到该主机是通的）");
+        }
+
         var mc = results.FirstOrDefault(r => r.State == PortState.MichaelClip);
-        var anyOpen = results.Any(r => r.State is PortState.MichaelClip or PortState.OtherService);
-        var anyRefused = results.Any(r => r.State == PortState.Closed);
-        var anyDropped = results.Any(r => r.State == PortState.Dropped);
+        var dropped = results.Count(r => r.State == PortState.Dropped);
+        var refused = results.Count(r => r.State == PortState.Closed);
+        var otherOnly = results.Count(r => r.State == PortState.OtherService);
 
         Line("");
         if (mc != null)
@@ -144,22 +182,38 @@ public static class NetDiagnostics
             Line($"结论：找到 MichaelClip，端口 {mc.Port}。设备列表里没出现说明发现机制没走到，"
                + "点刷新或直接把该地址加入已配对设备。");
         }
-        else if (anyOpen)
+        else if (dropped > 0 && controlOpen > 0)
         {
-            Line("结论：主机在线并有服务在跑，但没有 MichaelClip 端口在应答。"
-               + "确认对方应用已启动，且配对码/版本一致。");
+            // The important case: the host answers on unrelated ports, so it is
+            // up and the network is fine — only this app's ports vanish. Do not
+            // send the user off to "check whether the app is running" when the
+            // evidence points at per-app filtering.
+            Line($"结论：主机在线、其他服务正常（对照端口 {controlOpen}/{ControlPorts.Length} 可连），"
+               + $"但 MichaelClip 的 {dropped} 个端口全部被丢弃 —— "
+               + "这不是「应用没启动」（那样会直接拒绝），而是对方针对本应用拦截了入站连接。");
+            Line("");
+            Line("按这个顺序改（macOS 15+）：");
+            Line("  A) 系统设置 → 隐私与安全性 → 本地网络 → 打开 MichaelClip；");
+            Line("  B) 系统设置 → 网络 → 防火墙 → 选项 → MichaelClip 设为「允许传入连接」；");
+            Line("  C) 改完 ⌘Q 完全退出应用再启动（只关窗口不算）；");
+            Line("  D) 对方在终端跑 `lsof -nP -iTCP:13129 -sTCP:LISTEN` —— 有输出说明在监听，"
+               + "那就只剩防火墙/权限这一层。");
         }
-        else if (anyDropped && !anyRefused)
+        else if (otherOnly > 0 && dropped == 0)
+        {
+            Line("结论：端口被其他系统服务占着，MichaelClip 没有监听。请先在对方启动应用。");
+        }
+        else if (dropped > 0 && refused == 0)
         {
             Line("结论：主机在线（ICMP 通），但所有同步端口都被丢弃 —— 典型的防火墙或"
                + " macOS「本地网络」权限拦截。请在对方系统设置里放行后再试。");
         }
         else
         {
-            Line("结论：端口全部被拒绝，对方没有运行 MichaelClip。");
+            Line("结论：端口被拒绝，对方没有运行 MichaelClip（或绑在了别的端口）。");
         }
 
-        if (anyDropped)
+        if (dropped > 0 && controlOpen == 0)
         {
             Line("");
             Line("被丢弃时的排查顺序：");

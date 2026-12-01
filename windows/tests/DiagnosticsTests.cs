@@ -71,6 +71,17 @@ Check("report lists every port", NetDiagnostics.Ports.All(p => report.Contains(p
 server.Stop();
 await swallow;
 
+// Optional live target: MC_DIAG_HOST=1.2.3.4 prints a full report so the
+// diagnosis can be run from a terminal without opening the app. Read-only
+// (TCP connect + GET); it never writes to the peer.
+var liveHost = Environment.GetEnvironmentVariable("MC_DIAG_HOST");
+if (!string.IsNullOrWhiteSpace(liveHost))
+{
+    Console.WriteLine($"\n--- live report for {liveHost} ---");
+    // No progress callback here: the report is printed once, in full.
+    Console.WriteLine(await NetDiagnostics.ReportAsync(liveHost));
+}
+
 Console.WriteLine(failures == 0 ? "\nALL PASS" : $"\n{failures} FAILURE(S)");
 return failures == 0 ? 0 : 1;
 
