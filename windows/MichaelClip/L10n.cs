@@ -55,6 +55,16 @@ public static class L10n
     public static string NoPasteboardActivity => T("No pasteboard activity detected yet", "暂无剪贴板活动");
     public static string AllTypes => T("All Types", "全部类型");
     public static string SharePaste => T("Share this item", "分享此条");
+    public static string ShareSubtitle => T("Send the clipboard to another device",
+        "把剪贴板发送到另一台设备");
+    public static string SendCurrent => T("Current clipboard", "当前剪贴板");
+    public static string Sending => T("Sending…", "发送中…");
+    public static string InviteHint => T("Enter this code on the other device to pair it.",
+        "在另一台设备的「设备」页输入这个码即可配对。");
+    public static string CopyCode => T("Copy code", "复制配对码");
+    public static string NoPairedDeviceHint => T(
+        "No paired device yet. Use the code below to pair one first.",
+        "还没有配对设备。先用下面的配对码配对一台，之后就能直接把剪贴板发过去。");
     public static string TypeText => T("Text", "文本");
     public static string TypeUrl => T("Link", "链接");
     public static string TypeHtml => T("Web", "网页");

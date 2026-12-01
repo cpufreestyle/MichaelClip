@@ -1015,88 +1015,366 @@ internal static class Views
     // Mirrors ShareContentView in macos/MichaelClip/Views/DevicesViews.swift.
     public static UIElement ShareScreen()
     {
-        var root = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-        root.Children.Add(new TextBlock
-        {
-            Text = "\uE72D",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 40,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
-        });
-        root.Children.Add(new TextBlock
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var root = new StackPanel();
+
+        // ---- header ----
+        var header = new StackPanel { Margin = new Thickness(22, 18, 22, 4) };
+        header.Children.Add(new TextBlock
         {
             Text = L10n.ShareTab,
-            FontSize = 22,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 18, 0, 12)
+            FontSize = 20,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)Application.Current.Resources["OnSurface"]
         });
+        header.Children.Add(new TextBlock
+        {
+            Text = L10n.ShareSubtitle,
+            FontSize = 12,
+            Margin = new Thickness(0, 4, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        root.Children.Add(header);
+
+        // ---- card 1: send the current clipboard to a paired device ----
+        var sendCard = new Border
+        {
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 14, 16, 14),
+            Margin = new Thickness(20, 12, 20, 0)
+        };
+        var sendPanel = new StackPanel();
+        sendPanel.Children.Add(new TextBlock
+        {
+            Text = L10n.SendCurrent,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)Application.Current.Resources["OnSurface"]
+        });
+
+        var latest = PasteStore.Shared.All().FirstOrDefault();
+        sendPanel.Children.Add(new TextBlock
+        {
+            Text = latest == null ? L10n.NoPasteboardActivity : new PasteCardVm(latest).Title,
+            FontSize = 12,
+            Margin = new Thickness(0, 4, 0, 12),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+
+        var actionRow = new StackPanel { Orientation = Orientation.Horizontal };
+        var devices = KnownPeers.All;
+        var target = new ComboBox { MinWidth = 200, ItemsSource = new List<string>() };
+        foreach (var peer in devices)
+        {
+            ((List<string>)target.ItemsSource!).Add($"{peer.DeviceName} · {peer.Host}");
+        }
+        if (devices.Count > 0) target.SelectedIndex = 0;
+        else target.IsEnabled = false;
+
+        var sendBtn = new Button
+        {
+            Content = L10n.SendClipboard,
+            Style = (Style)Application.Current.Resources["AccentButton"],
+            Margin = new Thickness(10, 0, 0, 0),
+            IsEnabled = devices.Count > 0 && latest != null
+        };
+        var status = new TextBlock
+        {
+            FontSize = 12,
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        sendBtn.Click += async (_, _) =>
+        {
+            var index = target.SelectedIndex;
+            if (index < 0 || index >= devices.Count) return;
+            var peer = devices[index];
+            sendBtn.IsEnabled = false;
+            status.Text = L10n.Sending;
+            var ok = await SyncClient.PushPasteAsync(latest!, peer.Host, peer.Port);
+            status.Text = ok ? L10n.Sent : L10n.SendFailed;
+            status.Foreground = (Brush)Application.Current.Resources[
+                ok ? "Success" : "Error"];
+            sendBtn.IsEnabled = true;
+        };
+
+        actionRow.Children.Add(target);
+        actionRow.Children.Add(sendBtn);
+        actionRow.Children.Add(status);
+
+        if (devices.Count == 0)
+        {
+            // An empty disabled dropdown reads as broken; say what to do
+            // instead.
+            target.Visibility = Visibility.Collapsed;
+            sendBtn.Visibility = Visibility.Collapsed;
+            sendPanel.Children.Add(new TextBlock
+            {
+                Text = L10n.NoPairedDeviceHint,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+            });
+        }
+        else
+        {
+            sendPanel.Children.Add(actionRow);
+        }
+        sendCard.Child = sendPanel;
+        root.Children.Add(sendCard);
+
+        // ---- card 2: invite another device with this machine's code ----
+        var codeCard = new Border
+        {
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 14, 16, 14),
+            Margin = new Thickness(20, 12, 20, 0)
+        };
+        var codeGrid = new Grid();
+        codeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        codeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var codeLeft = new StackPanel();
+        codeLeft.Children.Add(new TextBlock
+        {
+            Text = L10n.LocalPairingCode,
+            FontSize = 12,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        codeLeft.Children.Add(new TextBlock
+        {
+            Text = PairingCode.Shared.Current,
+            FontFamily = new FontFamily("Consolas, Cascadia Mono"),
+            FontSize = 26,
+            FontWeight = FontWeights.Light,
+            Margin = new Thickness(0, 4, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["OnSurface"]
+        });
+        codeLeft.Children.Add(new TextBlock
+        {
+            Text = L10n.InviteHint,
+            FontSize = 11,
+            Margin = new Thickness(0, 6, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        });
+        Grid.SetColumn(codeLeft, 0);
+
+        var copyBtn = new Button
+        {
+            Content = L10n.CopyCode,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        copyBtn.Click += (_, _) =>
+        {
+            try
+            {
+                System.Windows.Clipboard.SetText(PairingCode.Shared.Current);
+                copyBtn.Content = L10n.Copied;
+            }
+            catch
+            {
+                // Clipboard busy: nothing to do.
+            }
+        };
+        Grid.SetColumn(copyBtn, 1);
+        codeGrid.Children.Add(codeLeft);
+        codeGrid.Children.Add(copyBtn);
+        codeCard.Child = codeGrid;
+        root.Children.Add(codeCard);
+
+        // ---- footer: repository ----
         var link = new TextBlock
         {
-            Text = Brand.Homepage,
-            FontSize = 14,
-            Foreground = (Brush)Application.Current.Resources["Primary"],
-            HorizontalAlignment = HorizontalAlignment.Center,
+            Text = Brand.Repository,
+            FontSize = 12,
+            Margin = new Thickness(22, 14, 22, 18),
             Cursor = Cursors.Hand,
-            TextDecorations = TextDecorations.Underline
+            Foreground = (Brush)Application.Current.Resources["Primary"]
         };
         link.MouseLeftButtonUp += (_, _) =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Brand.Homepage) { UseShellExecute = true }); }
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    "https://" + Brand.Repository) { UseShellExecute = true });
+            }
             catch { /* no browser available */ }
         };
         root.Children.Add(link);
-        return root;
+
+        scroll.Content = root;
+        return scroll;
     }
 
     // Mirrors AboutContentView in macos/MichaelClip/Views/DevicesViews.swift.
     public static UIElement AboutScreen()
     {
-        var root = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        root.Children.Add(new TextBlock
+        var root = new StackPanel
         {
-            Text = "\uE946",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 56,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(24, 0, 24, 40)
+        };
+
+        // Real app icon (embedded as a Resource) instead of a generic MDL2
+        // glyph: the About page was the only screen with no branding at all.
+        var icon = new Border
+        {
+            Width = 96,
+            Height = 96,
+            CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = (Brush)Application.Current.Resources["Primary"]
-        });
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"]
+        };
+        try
+        {
+            // Painted as a brush rather than an Image child: a Border clips its
+            // own background to CornerRadius, but not a child element, which
+            // left the icon with square corners.
+            var bitmap = new System.Windows.Media.Imaging.BitmapImage(
+                new Uri("pack://application:,,,/Assets/app.ico", UriKind.Absolute));
+            icon.Background = new ImageBrush(bitmap) { Stretch = Stretch.Uniform };
+        }
+        catch
+        {
+            // Missing resource must not break the page.
+            icon.Child = new TextBlock
+            {
+                Text = "\uE946",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 42,
+                Foreground = (Brush)Application.Current.Resources["Primary"],
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+        root.Children.Add(icon);
+
         root.Children.Add(new TextBlock
         {
             Text = Brand.AppName,
-            FontSize = 22,
+            FontSize = 26,
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 14, 0, 0)
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = $"{L10n.Version}: {Brand.Version} ({Brand.Revision})",
-            Style = (Style)Application.Current.Resources["Muted"],
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 6, 0, 0)
-        });
-        root.Children.Add(new TextBlock
-        {
-            Text = Brand.Copyright,
-            Style = (Style)Application.Current.Resources["Muted"],
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 0)
+            Margin = new Thickness(0, 18, 0, 0)
         });
         root.Children.Add(new TextBlock
         {
             Text = Brand.Tagline,
-            Style = (Style)Application.Current.Resources["Muted"],
+            FontSize = 13,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(24, 28, 24, 0)
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            Margin = new Thickness(0, 6, 0, 0)
         });
+        root.Children.Add(new TextBlock
+        {
+            Text = $"{L10n.Version} {Brand.Version} ({Brand.Revision})",
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"],
+            Margin = new Thickness(0, 16, 0, 0)
+        });
+
+        // Two info rows in a card, so the page has structure instead of a
+        // column of centred sentences.
+        var card = new Border
+        {
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16, 4, 16, 4),
+            Margin = new Thickness(0, 24, 0, 0),
+            MaxWidth = 460
+        };
+        var rows = new StackPanel();
+        rows.Children.Add(InfoRow("\uE774", "GitHub", Brand.Repository,
+            "https://" + Brand.Repository));
+        rows.Children.Add(InfoRow("\uE8F2", "版权", Brand.Copyright, null));
+        card.Child = rows;
+        root.Children.Add(card);
+
         return root;
+    }
+
+    /// One About row: glyph, label, muted value, and an optional link target.
+    private static UIElement InfoRow(string glyph, string label, string value, string? url)
+    {
+        var grid = new Grid { MinHeight = 44 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new TextBlock
+        {
+            Text = glyph,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = 22,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        Grid.SetColumn(icon, 0);
+        grid.Children.Add(icon);
+
+        var text = new TextBlock
+        {
+            Text = $"{label}   {value}",
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        if (url != null)
+        {
+            var open = new Button
+            {
+                Content = "\uE8A7",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 12,
+                Width = 28,
+                Height = 28,
+                Padding = new Thickness(0),
+                ToolTip = url,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = (Brush)Application.Current.Resources["Primary"]
+            };
+            open.Click += (_, _) =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = url,
+                        UseShellExecute = true
+                    });
+                }
+                catch
+                {
+                    // Opening the browser is best effort.
+                }
+            };
+            Grid.SetColumn(open, 2);
+            grid.Children.Add(open);
+        }
+
+        return grid;
     }
 
     /// Row container for the pasteboard list: full-width, no chrome, and a

@@ -11,5 +11,6 @@ public static class Brand
     // Matches macos/MichaelClip/Brand.swift.
     public const string Tagline = "跨设备剪贴板同步工具";
     public const string Homepage = "https://github.com/michaelqiu";
+    public const string Repository = "github.com/cpufreestyle/MichaelClip";
     public const string Copyright = $"© 2026 {Author}. All rights reserved.";
 }

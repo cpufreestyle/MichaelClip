@@ -17,4 +17,9 @@
   <!-- No PackageReference on purpose: System.Text.Json ships with net8.0 and
        Microsoft.Extensions.DependencyInjection was never used. Keeping the
        project package-free means the build needs no NuGet restore at all. -->
+  <ItemGroup>
+    <!-- Also embedded as a Resource so the About page can show the real app
+         icon instead of a Segoe MDL2 placeholder. -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 </Project>

@@ -1314,6 +1314,17 @@ Timer）。改成：首次连接超时即判定该地址无主机，直接跳过
 选到图片项时会把剪贴板清空。统一走
 `ClipboardService.WriteToClipboard(item)`（图片走图片分支，并抑制自写回声）。
 
+### 分享页与关于页
+
+- **分享页**原来是「图标 + 标题 + 一条链接」，几乎空页。重做成三块：
+  当前剪贴板 + 目标设备下拉 + 发送按钮（走 `SyncClient.PushPasteAsync`，
+  成功/失败就地反馈）；本机配对码 + 复制按钮 + 邀请说明；仓库链接。
+  没有配对设备时不显示空下拉，改为一句引导文案。
+- **关于页**：改用真实 `app.ico`（`<Resource Include="Assets\app.ico"/>`，
+  以 `ImageBrush` 作 Border 背景，这样圆角才生效——Border 只裁剪自己的
+  背景，不裁剪子元素）；名称/标语/版本分层；下方信息卡片两行
+  （GitHub 可点开、版权）。
+
 ### 新增调试开关：`--shot <png>`
 
 `App.ShotPath` + `MainWindow.CaptureTo()`：窗口渲染完成后
