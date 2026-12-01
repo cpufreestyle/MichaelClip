@@ -54,7 +54,8 @@ var inProcessPeer = SyncServer.Shared;
 int targetPort;
 string mode;
 var originalHost = host;
-if (Reachable(host, port))
+var forceLocal = Environment.GetEnvironmentVariable("MC_INTEROP_LOCAL") == "1";
+if (!forceLocal && Reachable(host, port))
 {
     targetPort = port;
     mode = "real machine";
@@ -65,13 +66,16 @@ else
     // No real peer online. Start an in-process server as a stand-in so the
     // wire contract is still exercised, but report the run as a SKIP of the
     // real interop, never as a pass of it.
+    inProcessPeer.PortOverride = TestPort.Free();
     inProcessPeer.Start();
     targetPort = inProcessPeer.Port;
     host = "127.0.0.1";
     mode = "in-process fallback";
     if (targetPort == 0) { Console.WriteLine("FAIL in-process peer did not start"); return 1; }
-    Console.WriteLine($"     {originalHost}:{port} NOT reachable — interop SKIPPED, " +
-                      $"running in-process protocol self-check on {targetPort}");
+    Console.WriteLine(forceLocal
+        ? $"     MC_INTEROP_LOCAL=1 — forced in-process protocol self-check on {targetPort}"
+        : $"     {originalHost}:{port} NOT reachable — interop SKIPPED, " +
+          $"running in-process protocol self-check on {targetPort}");
 }
 
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
@@ -142,21 +146,33 @@ var pushed = await SyncClient.PushPasteAsync(item, host, targetPort);
 Check("Windows client pushed to the peer", pushed);
 
 // 5. Read it back from the peer with the token the pairing issued.
-var req = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:{targetPort}/pull/paste")
-{
-    Content = new StringContent("{}", Encoding.UTF8, "application/json")
-};
+//    No request body on purpose: the peer ignores it for /pull/paste and
+//    closes the connection as soon as it answers, so uploading a body races
+//    the response and surfaces as "response ended prematurely". Content-Length
+//    of 0 sidesteps that entirely.
+var req = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:{targetPort}/pull/paste");
 req.Headers.TryAddWithoutValidation("X-MC-Token", peerToken!);
 req.Headers.TryAddWithoutValidation("X-MC-Origin", DeviceIdentity.AppInstanceId);
-var pullResp = await http.SendAsync(req);
-var pullBody = await pullResp.Content.ReadAsStringAsync();
+var pullBody = "";
+try
+{
+    var pullResp = await http.SendAsync(req);
+    pullBody = await pullResp.Content.ReadAsStringAsync();
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"     pull failed: {ex.GetType().Name}: {ex.Message}");
+}
 Check("marker round-tripped through the peer", pullBody.Contains(mark));
 Console.WriteLine($"     pulled {pullBody.Length} bytes back");
 
-// 6. The token is per-peer: a re-pair must issue a fresh token.
+// 6. The token is per-peer: a re-pair must issue a fresh token. Re-pair as
+//    this same device (not a fake id) so a real peer does not accumulate
+//    junk trusted rows.
 var code2Json = await http.GetStringAsync($"http://{host}:{targetPort}/sync/showPairingCode");
 var code2 = JsonSerializer.Deserialize<string>(code2Json)!;
-var secondToken = await PairingClient.Shared.TrustAsync(host, targetPort, code2, "OTHER-ID", "OTHER-ID");
+var secondToken = await PairingClient.Shared.TrustAsync(
+    host, targetPort, code2, DeviceIdentity.AppInstanceId, DeviceIdentity.DeviceId);
 Check("a re-pair issues a fresh token", secondToken != null && secondToken != peerToken);
 
 if (mode == "in-process fallback") inProcessPeer.Stop();
@@ -178,8 +194,11 @@ else
     // The wire contract held in-process, but no real Mac was online: say so
     // explicitly so the green "PASS" line is never mistaken for a cross-
     // machine validation.
-    Console.WriteLine($"\nPROTOCOL SELF-CHECK PASS — real interop SKIPPED " +
-                      $"({port} offline or unreachable). Bring the peer online " +
-                      $"and set MC_INTEROP_HOST/MC_INTEROP_PORT to verify cross-machine.");
+    Console.WriteLine(forceLocal
+        ? "\nPROTOCOL SELF-CHECK PASS — in-process mode (MC_INTEROP_LOCAL=1), " +
+          "real interop deliberately skipped."
+        : $"\nPROTOCOL SELF-CHECK PASS — real interop SKIPPED " +
+          $"({originalHost}:{port} unreachable). Bring the peer online " +
+          $"and set MC_INTEROP_HOST/MC_INTEROP_PORT to verify cross-machine.");
 }
 return 0;

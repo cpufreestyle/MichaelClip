@@ -43,6 +43,11 @@ public partial class MainWindow : Window
 
     public TextBox? SearchBox { get; private set; }
 
+    // Diagnosis widgets on the device page. Null while that page is not built.
+    public TextBox? DiagnoseInput { get; set; }
+    public TextBox? DiagnoseOutput { get; set; }
+    public Button? DiagnoseButton { get; set; }
+
     /// The paste the user has selected in the list, used by the paste
     /// shortcuts. Null when nothing is selected.
     public PasteData? SelectedItem { get; private set; }
@@ -380,6 +385,43 @@ public partial class MainWindow : Window
         return sb.ToString();
     }
 
+    /// Runs the on-demand probe for one address and streams the report into the
+    /// text box under the device list. Results appear line by line so a slow
+    /// (filtered) host does not look like a frozen UI.
+    public async Task RunDiagnosticsAsync()
+    {
+        if (DiagnoseInput == null || DiagnoseOutput == null) return;
+
+        var host = (DiagnoseInput.Text ?? "").Trim();
+        if (host.Length == 0)
+        {
+            DiagnoseOutput.Visibility = Visibility.Visible;
+            DiagnoseOutput.Text = L10n.DiagnoseNeedAddress;
+            return;
+        }
+
+        var button = DiagnoseButton;
+        if (button != null) button.IsEnabled = false;
+        DiagnoseOutput.Visibility = Visibility.Visible;
+        DiagnoseOutput.Text = $"{L10n.Diagnosing} {host} …";
+
+        try
+        {
+            var report = await NetDiagnostics.ReportAsync(host);
+            DiagnoseOutput.Text = report;
+            Log.Info($"diagnosis {host}: {(report.Contains("MichaelClip 同步服务") ? "mc-found" : "no-mc")}");
+        }
+        catch (Exception ex)
+        {
+            DiagnoseOutput.Text = $"诊断失败：{ex.Message}";
+            Log.Warn($"diagnosis failed: {ex.Message}");
+        }
+        finally
+        {
+            if (button != null) button.IsEnabled = true;
+        }
+    }
+
     /// Raised from discovery threads; marshal once and coalesce.
     private void OnDevicesChanged()
     {
@@ -603,30 +645,36 @@ public partial class MainWindow : Window
             Visibility = port > 0 ? Visibility.Visible : Visibility.Collapsed
         };
         var selectButton = select;
-        selectButton.Click += (_, _) =>
-        {
-            if (PairingInput != null)
-            {
-                PairingInput.Text = "";
-                PairingInput.Focus();
-            }
-            SelectedHost = host;
-            SelectedPort = port;
-            SelectedAppId = appId;
-            SelectedDeviceId = deviceId;
-        };
+        selectButton.Click += (_, _) => BeginPairingFor(host, port, appId, deviceId);
         actions.Children.Add(selectButton);
 
+        // A push to an unpaired device is rejected with 403, so do not offer a
+        // button that can only fail: label it for what it does and route it to
+        // the pairing box instead.
+        var paired = port > 0 && !string.IsNullOrEmpty(KnownPeers.TokenFor(host, port));
         var send = new Button
         {
-            Content = L10n.SendClipboard,
+            Content = paired ? L10n.SendClipboard : L10n.PairThenSend,
             Margin = new Thickness(6, 0, 0, 0),
             Padding = new Thickness(12, 5, 12, 5),
-            IsEnabled = port > 0
+            IsEnabled = port > 0,
+            ToolTip = paired ? null : L10n.PairThenSendHint
         };
         var h = host;
         var pt = port;
-        send.Click += async (_, _) => await PushToAsync(h, pt);
+        send.Click += async (_, _) =>
+        {
+            if (paired)
+            {
+                await PushToAsync(h, pt);
+            }
+            else
+            {
+                BeginPairingFor(h, pt, appId, deviceId);
+                MessageBox.Show(this, string.Format(L10n.PairRequiredFirst, h), Brand.AppName,
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        };
         actions.Children.Add(send);
 
         Grid.SetColumn(left, 0);
@@ -656,6 +704,37 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrEmpty(SelectedHost))
         {
+            // No device row was clicked. Fall back to the address typed into
+            // the diagnosis box, then to the first discovered device, so a
+            // user who knows the IP can pair without waiting for discovery.
+            var typed = (DiagnoseInput?.Text ?? "").Trim();
+            if (System.Net.IPAddress.TryParse(typed, out _))
+            {
+                var foundPort = await NetDiagnostics.FindSyncPortAsync(typed);
+                if (foundPort > 0)
+                {
+                    SelectedHost = typed;
+                    SelectedPort = foundPort;
+                    SelectedAppId = "";
+                    SelectedDeviceId = "";
+                }
+            }
+
+            if (string.IsNullOrEmpty(SelectedHost))
+            {
+                var first = MdnsBrowser.Shared.Devices.FirstOrDefault();
+                if (first?.ResolvedHost is { Length: > 0 } discoveredHost && first.ResolvedPort > 0)
+                {
+                    SelectedHost = discoveredHost;
+                    SelectedPort = first.ResolvedPort;
+                    SelectedAppId = first.Endpoint.AppInfo.AppInstanceId;
+                    SelectedDeviceId = first.Endpoint.EndpointInfo.DeviceId;
+                }
+            }
+        }
+
+        if (string.IsNullOrEmpty(SelectedHost))
+        {
             MessageBox.Show(this, L10n.SelectDeviceFirst, Brand.AppName,
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -668,10 +747,12 @@ public partial class MainWindow : Window
         }
 
         PairButton?.SetValue(IsEnabledProperty, false);
+        var pairedNow = false;
         try
         {
             var token = await PairingClient.Shared.TrustAsync(
                 SelectedHost, SelectedPort, code, SelectedAppId, SelectedDeviceId);
+            pairedNow = token != null;
 
             MessageBox.Show(this,
                 token != null ? L10n.Paired : (PairingClient.Shared.LastError ?? L10n.SendFailed),
@@ -681,7 +762,9 @@ public partial class MainWindow : Window
         finally
         {
             PairButton?.SetValue(IsEnabledProperty, true);
-            ReloadDevices();
+            // Force a rebuild: the device row's send button flips from
+            // "pair then send" to "send clipboard" the moment a token exists.
+            ReloadDevices(force: pairedNow);
         }
     }
 
@@ -695,10 +778,44 @@ public partial class MainWindow : Window
             return;
         }
 
-        var ok = await SyncClient.PushPasteAsync(latest, host, port);
-        MessageBox.Show(this, ok ? L10n.Sent : L10n.SendFailed, Brand.AppName,
-            MessageBoxButton.OK,
-            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        var outcome = await SyncClient.PushPasteExAsync(latest, host, port);
+        if (outcome.Ok)
+        {
+            MessageBox.Show(this, L10n.Sent, Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        // 403 is not a network problem: the peer is up but has not paired with
+        // this device, so its server rejects the push. Telling the user "send
+        // failed" is useless — point at the pairing box instead.
+        if (outcome.NeedsPairing)
+        {
+            BeginPairingFor(host, port);
+            MessageBox.Show(this, string.Format(L10n.PairRequiredFirst, host), Brand.AppName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        MessageBox.Show(this, outcome.Status > 0
+                ? $"{L10n.SendFailed}（HTTP {outcome.Status}）"
+                : L10n.SendFailed,
+            Brand.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// Points the pairing box at a device so the user only has to type the code
+    /// the other machine is showing.
+    private void BeginPairingFor(string host, int port, string appId = "", string deviceId = "")
+    {
+        SelectedHost = host;
+        SelectedPort = port;
+        SelectedAppId = appId;
+        SelectedDeviceId = deviceId;
+        if (PairingInput != null)
+        {
+            PairingInput.Text = "";
+            PairingInput.Focus();
+        }
     }
 
     private void StartRefreshTimer()

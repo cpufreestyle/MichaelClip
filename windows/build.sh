@@ -35,7 +35,7 @@ ls -la "$APP"/MichaelClip.dll "$APP"/MichaelClip 2>/dev/null | awk '{print "    
 
 echo ""
 echo "==> tests"
-for t in ProtocolCompatibility SyncServerTests InteropTests StartupTests KeyboardTests; do
+for t in ProtocolCompatibility SyncServerTests InteropTests StartupTests KeyboardTests ImageTests DiagnosticsTests; do
     printf "       %-22s " "$t"
     "$DOTNET" run --project "tests/$t.csproj" -v q --nologo 2>&1 | tail -1
 done

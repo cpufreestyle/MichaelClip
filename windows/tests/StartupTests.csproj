@@ -10,6 +10,7 @@
     <BaseIntermediateOutputPath>obj/StartupTests/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="TestPort.cs" />
     <Compile Include="StartupTests.cs" />
     <Compile Include="../MichaelClip/Brand.cs" />
     <Compile Include="../MichaelClip/Models/SyncProtocol.cs" />

@@ -65,6 +65,26 @@ public static class L10n
     public static string NoPairedDeviceHint => T(
         "No paired device yet. Use the code below to pair one first.",
         "还没有配对设备。先用下面的配对码配对一台，之后就能直接把剪贴板发过去。");
+
+    // Network diagnosis
+    public static string Diagnose => T("Diagnose", "诊断");
+    public static string DiagnoseHint => T("Check why a device is not listed",
+        "检查某个地址为什么没出现在设备列表里");
+    public static string DiagnosePlaceholder => T("Device IP, e.g. 192.168.1.20",
+        "对方 IP，例如 172.16.20.247");
+    public static string Diagnosing => T("Probing", "正在探测");
+    public static string DiagnoseNeedAddress => T("Enter an IP address first.",
+        "请先输入对方的 IP 地址。");
+
+    // Pairing gate for sending
+    public static string PairThenSend => T("Pair then send", "配对后发送");
+    public static string PairThenSendHint => T(
+        "This device has not paired with this one. Pair first, then the clipboard can be sent.",
+        "还没有和这台设备配对，配对后才能发送剪贴板。");
+    public static string PairRequiredFirst => T(
+        "{0} is online but requires pairing. Enter the 6-digit code shown on that device "
+        + "in the box below, then send again.",
+        "{0} 在线，但要求先配对。请在下方输入框填入对方屏幕上显示的 6 位配对码，配对完成后再发送。");
     public static string TypeText => T("Text", "文本");
     public static string TypeUrl => T("Link", "链接");
     public static string TypeHtml => T("Web", "网页");

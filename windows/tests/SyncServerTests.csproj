@@ -11,6 +11,7 @@
     <BaseIntermediateOutputPath>obj/SyncServerTests/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="TestPort.cs" />
     <Compile Include="SyncServerTests.cs" />
     <!-- Everything the sync server needs, excluding the WPF UI. -->
     <Compile Include="../MichaelClip/Brand.cs" />

@@ -21,6 +21,7 @@ void Check(string name, bool ok)
 //    exercises the same decode path.
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 var localPeer = SyncServer.Shared;
+localPeer.PortOverride = TestPort.Free();
 localPeer.Start();
 if (localPeer.Port == 0)
 {

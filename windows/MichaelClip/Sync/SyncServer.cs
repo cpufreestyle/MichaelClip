@@ -25,6 +25,10 @@ public sealed class SyncServer : IDisposable
 
     public bool IsRunning { get; private set; }
     public int Port { get; private set; }
+
+    /// Pin the listening port before Start(). Tests set this so they bind a
+    /// free port instead of racing the running app for 13129.
+    public int? PortOverride { get; set; }
     /// The prefixes the listener ended up bound to. Useful when the wildcard
     /// prefix was refused and we fell back to concrete interface addresses.
     public string BoundPrefix { get; private set; } = "";
@@ -556,8 +560,16 @@ button{background:#3b82f6;color:#fff;border:none;padding:10px 16px;border-radius
     /// The real CrossPaste app owns 13129, so an alternate is needed whenever
     /// it is running. HttpListener cannot request an ephemeral port (it
     /// rejects 0 in a prefix), which is why this is a fixed list.
-    private static IEnumerable<int> PortCandidates()
+    private IEnumerable<int> PortCandidates()
     {
+        // A test (or a second instance) can pin the port so it never fights
+        // the running app for 13129 — which used to make the HTTP tests
+        // silently hit the real app instead of their own server.
+        if (PortOverride is int pinned)
+        {
+            yield return pinned;
+            yield break;
+        }
         yield return PreferredPort;
         for (var p = PreferredPort + 1; p <= PreferredPort + 4; p++)
         {

@@ -1185,6 +1185,55 @@ curl http://172.16.20.248:13129/sync/syncInfo
 需在 Mac 上启动应用；若进程在但 13129 不开，检查「系统设置 → 隐私与安全性 →
 本地网络」授权，且改完必须完全退出应用再启动。
 
+## 8.17 「发送剪贴板失败」根因 + 网络诊断（2026-12-02）
+
+### 现象与根因
+
+用户报「没搜到247」「发送剪贴板失败」。实测：
+
+- `172.16.20.247` **在线**，`GET /sync/syncInfo` 200、`/sync/showPairingCode` 正常；
+- 日志里 `push to 172.16.20.247:13129 -> HTTP 403`；
+- `settings.json` 里根本没有 `mc.knownPeers` —— **从未配对过**。
+
+403 不是网络问题：Mac 端 `/sync/paste` 要 `PeerTokens.isValid`，未配对一律 403。
+所以「发送失败」= 没配对，原始提示 `SendFailed` 完全没传达这一点。
+
+顺带确认：Mac 的 `pairingVersion=3`，与 Windows 的 `SyncInfo` 一致；配对本身是通的
+（InteropTests 用真实 PairingClient 对 .247 跑通了 trust + push）。
+
+### 改动
+
+1. **`SyncClient.PushPasteExAsync`**：返回 `PushOutcome(bool Ok, int Status)`，
+   `NeedsPairing => Status is 401 or 403`。原 `PushPasteAsync` 保留为薄包装。
+2. **`MainWindow.PushToAsync`**：403 时不再笼统报错，改为「对方在线但要求先配对」，
+   并把配对框聚焦、预选该设备（`BeginPairingFor`）。
+3. **设备行发送按钮**：`KnownPeers.TokenFor(host,port)` 为空时标签变
+   「配对后发送」，点击直接跳到配对框，不再发一次必然 403 的请求。
+4. **配对成功后 `ReloadDevices(force: true)`**：让按钮立刻从
+   「配对后发送」翻成「发送剪贴板」。
+5. **新增 `Sync/NetDiagnostics.cs`** + 设备页「诊断」栏：输入对方 IP，逐端口报告
+   `MichaelClip / 其他服务占用 / 连接被拒绝 / SYN 被丢弃`，并给出结论与排查顺序
+   （含 macOS「本地网络」权限）。把「搜不到」从猜测变成事实。
+   - 区分依据：连上且 `/sync/syncInfo` 有 `endpointInfo` → MichaelClip；
+     连上但不应答 HTTP → 其他服务；RST → 未监听；超时 → 丢包（防火墙/权限）。
+6. **测试端口隔离**：`SyncServer.PortOverride` + `tests/TestPort.cs`，六个测试
+   各绑一个空闲端口。此前测试与应用抢 13129，HttpListener 仲裁把测试的 HTTP
+   请求路由到了**正在运行的应用**，`ImageTests` 因此误报 3 个失败。
+7. **按 IP 直接配对**：`SubmitPairing` 在没选中设备行时，先用诊断框里的 IP
+   调 `NetDiagnostics.FindSyncPortAsync` 找出真实端口再配对；再退到第一个
+   已发现设备。以前必须先点设备行的「配对」，否则只报「请先选择设备」，
+   对「知道 IP 但列表里没出现」的情况基本没法用。
+8. **InteropTests**：`/pull/paste` 改成不带请求体（对端不读 body 就回应并关连接，
+   上传 body 会撞成 "response ended prematurely"）；重配对改用本机真实
+   appInstanceId，不再往对端塞 `OTHER-ID` 垃圾行；新增 `MC_INTEROP_LOCAL=1`
+   强制走进程内自检，避免测试误触真机。
+
+### 环境观察
+
+本机有终端安全代理（`Add-Type`、`Assembly.LoadFrom` 被拦），连**本机未监听端口**
+都表现为连接超时而非 RST，因此 `NetDiagnostics` 的「拒绝/丢弃」区分在本机测不出来 ——
+`DiagnosticsTests` 只断言「不得误判为 MichaelClip」，两种状态都接受。
+
 ## 8.16 InteropTests 区分真机互通与进程内自检（2026-12-02）
 
 远端那次提交把 `tests/InteropTests.cs` 改成硬编码 127.0.0.1 的进程内 peer，

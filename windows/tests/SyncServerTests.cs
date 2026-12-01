@@ -20,6 +20,7 @@ void Check(string name, bool ok)
 }
 
 var server = SyncServer.Shared;
+server.PortOverride = TestPort.Free();   // never race the running app for 13129
 server.Start();
 if (server.Port == 0)
 {

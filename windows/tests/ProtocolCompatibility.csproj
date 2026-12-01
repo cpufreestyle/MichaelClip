@@ -11,6 +11,7 @@
     <BaseIntermediateOutputPath>obj/ProtocolCompatibility/</BaseIntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="TestPort.cs" />
     <Compile Include="ProtocolCompatibility.cs" />
     <Compile Include="../MichaelClip/Models/SyncProtocol.cs" />
     <Compile Include="../MichaelClip/Brand.cs" />

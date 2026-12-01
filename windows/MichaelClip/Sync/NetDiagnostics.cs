@@ -1,0 +1,226 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+
+namespace MichaelClip.Sync;
+
+// MARK: - On-demand network diagnosis
+// "The other machine doesn't show up" has four very different causes, and from
+// the device list they all look the same: nothing is listed. This probes one
+// address and reports what actually happened per port, so the answer is a fact
+// instead of a guess:
+//
+//   dropped  — the SYN was ignored. Usually a firewall, or macOS refusing LAN
+//              connections because the app lacks "Local Network" permission.
+//   closed   — RST came back. Nothing is listening; the app is not running.
+//   other    — TCP opened but no HTTP. Some other service owns the port.
+//   mc       — /sync/syncInfo answered: that is MichaelClip, on that port.
+//
+// Only a plain TCP connect plus one HTTP GET per port, so it is safe to run
+// against a production machine.
+
+public static class NetDiagnostics
+{
+    /// Ports every MichaelClip build may bind: the probe port, its fallbacks,
+    /// and the ephemeral window macOS drops to when 13129 is taken.
+    public static readonly int[] Ports =
+    {
+        13129, 13130, 13131, 13132, 13133, 13134,
+        49152, 49153, 49154, 49155, 49156
+    };
+
+    public enum PortState
+    {
+        /// MichaelClip answered /sync/syncInfo.
+        MichaelClip,
+        /// TCP accepted, but the port does not speak the sync protocol.
+        OtherService,
+        /// Connection refused (RST): nothing listening.
+        Closed,
+        /// No answer at all: filtered, or the host is down.
+        Dropped
+    }
+
+    public sealed record PortProbe(int Port, PortState State, string Detail);
+
+    /// ICMP echo in milliseconds, or -1 when it did not answer. A blocked ping
+    /// is common and does not mean the host is down, so callers must not treat
+    /// -1 as "offline" on its own.
+    public static async Task<int> PingAsync(string host, int timeoutMs = 1200)
+    {
+        try
+        {
+            using var ping = new Ping();
+            var reply = await ping.SendPingAsync(host, timeoutMs);
+            return reply.Status == IPStatus.Success ? (int)reply.RoundtripTime : -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    public static async Task<PortProbe> ProbeAsync(
+        string host, int port, int connectMs = 1500, int httpMs = 2500)
+    {
+        using var tcp = new TcpClient();
+        using var cts = new CancellationTokenSource(connectMs);
+        try
+        {
+            await tcp.ConnectAsync(host, port, cts.Token);
+        }
+        catch (Exception) when (cts.IsCancellationRequested)
+        {
+            // No RST, no SYN-ACK: something is dropping the packets.
+            return new PortProbe(port, PortState.Dropped,
+                "无响应：SYN 被丢弃（防火墙 / macOS「本地网络」权限）");
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+        {
+            return new PortProbe(port, PortState.Closed, "连接被拒绝：该端口没有程序监听");
+        }
+        catch (Exception ex)
+        {
+            return new PortProbe(port, PortState.Dropped, $"无响应（{ex.GetType().Name}）");
+        }
+
+        // The port is open. Ask it whether it is MichaelClip.
+        try
+        {
+            using var handler = new SocketsHttpHandler { UseProxy = false };
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(httpMs) };
+            using var resp = await http.GetAsync($"http://{host}:{port}/sync/syncInfo");
+            var body = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode &&
+                body.Contains("endpointInfo", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PortProbe(port, PortState.MichaelClip, "MichaelClip 同步服务（/sync/syncInfo 正常）");
+            }
+            return new PortProbe(port, PortState.OtherService,
+                $"端口开放但不是 MichaelClip（HTTP {(int)resp.StatusCode}）");
+        }
+        catch (Exception)
+        {
+            return new PortProbe(port, PortState.OtherService,
+                "端口开放但不应答 HTTP（被其他系统服务占用）");
+        }
+    }
+
+    /// Human-readable report for one address. `progress` is called with each
+    /// finished line so the UI can stream results instead of freezing.
+    public static async Task<string> ReportAsync(string host, Action<string>? progress = null)
+    {
+        var sb = new StringBuilder();
+        void Line(string text)
+        {
+            sb.AppendLine(text);
+            progress?.Invoke(text);
+        }
+
+        Line($"目标 {host}");
+        var pingMs = await PingAsync(host);
+        Line(pingMs >= 0
+            ? $"  ICMP  : {pingMs} ms（主机在线）"
+            : "  ICMP  : 无响应（可能禁 ping，不代表离线）");
+
+        var results = new List<PortProbe>();
+        foreach (var port in Ports)
+        {
+            var p = await ProbeAsync(host, port);
+            results.Add(p);
+            Line($"  {port,-6}: {p.Detail}");
+        }
+
+        var mc = results.FirstOrDefault(r => r.State == PortState.MichaelClip);
+        var anyOpen = results.Any(r => r.State is PortState.MichaelClip or PortState.OtherService);
+        var anyRefused = results.Any(r => r.State == PortState.Closed);
+        var anyDropped = results.Any(r => r.State == PortState.Dropped);
+
+        Line("");
+        if (mc != null)
+        {
+            Line($"结论：找到 MichaelClip，端口 {mc.Port}。设备列表里没出现说明发现机制没走到，"
+               + "点刷新或直接把该地址加入已配对设备。");
+        }
+        else if (anyOpen)
+        {
+            Line("结论：主机在线并有服务在跑，但没有 MichaelClip 端口在应答。"
+               + "确认对方应用已启动，且配对码/版本一致。");
+        }
+        else if (anyDropped && !anyRefused)
+        {
+            Line("结论：主机在线（ICMP 通），但所有同步端口都被丢弃 —— 典型的防火墙或"
+               + " macOS「本地网络」权限拦截。请在对方系统设置里放行后再试。");
+        }
+        else
+        {
+            Line("结论：端口全部被拒绝，对方没有运行 MichaelClip。");
+        }
+
+        if (anyDropped)
+        {
+            Line("");
+            Line("被丢弃时的排查顺序：");
+            Line("  1) 对方是否真的在运行 MichaelClip（不是只装了）；");
+            Line("  2) macOS 15+：系统设置 → 隐私与安全性 → 本地网络 → 允许 MichaelClip；");
+            Line("     改完必须完全退出应用再启动；");
+            Line("  3) 对方系统防火墙是否阻止传入连接；");
+            Line("  4) 路由器是否开启了 AP 隔离 / 客户端隔离。");
+        }
+
+        return sb.ToString();
+    }
+
+    /// Diagnose several addresses (known peers plus an explicit one), merging
+    /// duplicate runs so the user does not wait twice for the same host.
+    public static async Task<string> ReportManyAsync(IEnumerable<string> hosts, Action<string>? progress = null)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sb = new StringBuilder();
+        foreach (var host in hosts)
+        {
+            var trimmed = host?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || !seen.Add(trimmed)) continue;
+            if (sb.Length > 0) sb.AppendLine();
+            sb.Append(await ReportAsync(trimmed, progress));
+        }
+        return sb.ToString();
+    }
+
+    /// True when `host` at least answers ICMP or opens one of our ports.
+    public static async Task<bool> LooksAliveAsync(string host)
+    {
+        if (await PingAsync(host, 800) >= 0) return true;
+        foreach (var port in Ports)
+        {
+            var p = await ProbeAsync(host, port, 500, 400);
+            if (p.State is PortState.MichaelClip or PortState.OtherService) return true;
+        }
+        return false;
+    }
+
+    /// Finds the port a peer actually serves the sync protocol on, or 0 when
+    /// none answers. Lets the user pair by typing an address instead of
+    /// waiting for discovery to list the device.
+    public static async Task<int> FindSyncPortAsync(string host)
+    {
+        foreach (var port in Ports)
+        {
+            var probe = await ProbeAsync(host, port, 900, 1500);
+            if (probe.State == PortState.MichaelClip) return port;
+        }
+        return 0;
+    }
+
+    /// Quick wall-clock helper for the UI ("2.4 s").
+    public static async Task<(string Report, long ElapsedMs)> TimedReportAsync(
+        IEnumerable<string> hosts, Action<string>? progress = null)
+    {
+        var sw = Stopwatch.StartNew();
+        var report = await ReportManyAsync(hosts, progress);
+        sw.Stop();
+        return (report, sw.ElapsedMilliseconds);
+    }
+}

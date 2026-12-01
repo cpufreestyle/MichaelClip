@@ -53,8 +53,22 @@ public static class SyncClient
         }
     }
 
+    /// Result of one push attempt. The status code matters to the caller: 403
+    /// means the peer is online but has not paired with us, which is a pairing
+    /// problem the user can fix, not a network failure.
+    public readonly record struct PushOutcome(bool Ok, int Status)
+    {
+        public bool NeedsPairing => Status is 401 or 403;
+    }
+
     /// POST /sync/paste. Returns true when the peer answered 200.
     public static async Task<bool> PushPasteAsync(PasteData item, string host, int port,
+        string? originId = null)
+        => (await PushPasteExAsync(item, host, port, originId)).Ok;
+
+    /// POST /sync/paste, keeping the status code so the UI can explain a 403
+    /// (peer not paired) differently from a timeout.
+    public static async Task<PushOutcome> PushPasteExAsync(PasteData item, string host, int port,
         string? originId = null)
     {
         try
@@ -101,12 +115,12 @@ public static class SyncClient
 
             var response = await Http.SendAsync(request);
             Log.Info($"push to {host}:{port} -> HTTP {(int)response.StatusCode}");
-            return response.IsSuccessStatusCode;
+            return new PushOutcome(response.IsSuccessStatusCode, (int)response.StatusCode);
         }
         catch (Exception ex)
         {
             Log.Warn($"push failed: {ex.Message}");
-            return false;
+            return new PushOutcome(false, 0);
         }
     }
 

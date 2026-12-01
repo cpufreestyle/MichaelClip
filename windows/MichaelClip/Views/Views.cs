@@ -381,6 +381,79 @@ internal static class Views
         var divider = new Border { Height = 1, Background = (Brush)Application.Current.Resources["OutlineVariant"], Margin = new Thickness(20, 12, 20, 0) };
         root.Children.Add(divider);
 
+        // ---- diagnosis: "why is the other machine not listed?" ----
+        // Probing one address and printing what each port actually did turns
+        // the four indistinguishable causes (offline / not running / firewall
+        // drop / other service) into a fact the user can act on.
+        var diagBar = new Grid { Margin = new Thickness(20, 12, 20, 0) };
+        diagBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        diagBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var diagInput = new TextBox
+        {
+            Height = 32,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas, Cascadia Mono"),
+            Margin = new Thickness(0, 0, 8, 0),
+            ToolTip = L10n.DiagnoseHint
+        };
+        var diagText = new TextBlock
+        {
+            Text = L10n.DiagnosePlaceholder,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+            FontSize = 13,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        var diagInputHost = new Grid();
+        diagInputHost.Children.Add(diagInput);
+        diagInputHost.Children.Add(diagText);
+        void SyncDiagHint() => diagText.Visibility = string.IsNullOrEmpty(diagInput.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
+        diagInput.TextChanged += (_, _) => SyncDiagHint();
+        // Prefill the last known peer when there is one: that is almost always
+        // the machine the user is missing.
+        var lastPeer = KnownPeers.All.FirstOrDefault();
+        if (lastPeer != null) diagInput.Text = lastPeer.Host;
+        SyncDiagHint();
+
+        var diagBtn = new Button
+        {
+            Content = L10n.Diagnose,
+            Height = 32,
+            Padding = new Thickness(14, 0, 14, 0)
+        };
+        Grid.SetColumn(diagInputHost, 0);
+        Grid.SetColumn(diagBtn, 1);
+        diagBar.Children.Add(diagInputHost);
+        diagBar.Children.Add(diagBtn);
+
+        var diagOut = new TextBox
+        {
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            FontFamily = new FontFamily("Consolas, Cascadia Mono"),
+            FontSize = 11,
+            Margin = new Thickness(20, 8, 20, 0),
+            MinHeight = 0,
+            MaxHeight = 260,
+            Visibility = Visibility.Collapsed,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = (Brush)Application.Current.Resources["SurfaceContainer"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariant"],
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10)
+        };
+        host.DiagnoseInput = diagInput;
+        host.DiagnoseOutput = diagOut;
+        host.DiagnoseButton = diagBtn;
+        diagBtn.Click += async (_, _) => await host.RunDiagnosticsAsync();
+
+        root.Children.Add(diagBar);
+        root.Children.Add(diagOut);
+
         // Local pairing code card
         var codeCard = Card();
         var codeGrid = new Grid();
