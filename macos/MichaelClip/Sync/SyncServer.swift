@@ -674,7 +674,7 @@ final class PasteInbox: ObservableObject {
             // cannot be used to connect back; the peer's stored row holds
             // the port discovery reported.
             if let address = KnownPeers.serviceAddress(forAppInstanceId: originId)
-                ?? KnownPeers.serviceAddress(forAppInstanceId: item.appInstanceId) {
+                ?? KnownPeers.serviceAddress(forAppInstanceId: data.appInstanceId) {
                 let peerPort = address.port > 0 ? address.port : 13129
                 Task { @MainActor in
                     if let pulled = try? await SyncClient.pullFile(relativePath: pendingFile.rel, basePath: pendingFile.base, host: address.host, port: peerPort) {

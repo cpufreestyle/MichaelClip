@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 26 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 27 节）
 
 ## 1. 项目是什么
 
@@ -1657,3 +1657,78 @@ cd android && bash build.sh && adb install -r build/michaelclip.apk
 - Mac 端 `KnownPeers` 里 247 那一行的 `port` 可能已被旧版本写成 TCP 源端口。
   新版不再覆盖该字段，但历史脏值要靠 discovery 的 `updateAddress` 自愈，
   或在 Mac 端手动删掉该行重新配对。
+
+---
+
+## 27. 2026-12-02 完成 §26.8 待办：macOS/Android 编译验证 + KnownPeers 脏数据清理
+
+### 27.1 macOS 构建失败（§26.8 遗留的那处「纸面推理」）
+
+§26.2 的 macOS 改动（`9e67b96`）在 Windows 上写的，**从没在这台 Mac 上编译过**。
+本轮一构建就失败：
+
+```
+macos/MichaelClip/Sync/SyncServer.swift:677:69:
+  error: value of type 'PasteItem' has no member 'appInstanceId'
+```
+
+根因：`appInstanceId` 挂在 `PasteData` 上，**不在 `PasteItem` 上**。
+§26.2 新增的「按 appInstanceId 查真实服务端口」那句写成了 `item.appInstanceId`，
+而此处 `item` 是 `PasteItem`。改成同一次解析出来的 `data.appInstanceId` 即可
+（`PasteData.appInstanceId` 就是从推送载荷的 `appInstanceId` 解析的，语义一致）。
+
+**教训**：跨端改动的编译验证必须在本机跑一次。「`guard let address else`
+在仓库里已有先例」只能证明语法存在，不能证明成员名对。
+
+### 27.2 macOS / Android 构建验证
+
+| 端 | 命令 | 结果 |
+| --- | --- | --- |
+| macOS | `xcodebuild -scheme MichaelClip -destination 'platform=macOS' build` | **BUILD SUCCEEDED** |
+| Android | `cd android && bash build.sh` | 成功，产物 `android/build/michaelclip.apk` |
+
+Android 侧 `9c6d517` 的 `/pull/file` 拼 `basePath` 改动也一并验证通过。
+
+### 27.3 Mac 端 KnownPeers 脏数据清理（§26.8 另一条遗留）
+
+§26.2 那个「TCP 源端口覆盖服务端口」的 bug 已经在代码里修好，但**历史脏值留在
+Mac 本机的 plist 里**，不会自动消失。实测读出 6 行，其中 5 行端口是临时端口：
+
+```
+172.16.20.249  port=53227   appInstance=6786D96C…  ← 真实实例，端口错
+172.16.20.248  port=63428   appInstance=F9F6B822…  ← 真实实例，端口错
+172.16.20.248  port=52153   appInstance=14BE3B59…  ← 旧实例残留
+172.16.20.248  port=51616   appInstance=F406ADF7…  ← 旧实例残留
+172.16.20.248  port=55294   appInstance=15074781…  ← 旧实例残留
+192.168.1.251  port=13129   appInstance=37B95E3E…  ← 三星手机，正确
+```
+
+处理：以对端自己 `/sync/syncInfo` 报的 `appInstanceId` 为准，保留两台真实实例
+并把端口改回 **13129**，删掉 3 行旧实例残留。清理后 3 行，端口全是 13129。
+
+**写 plist 的两个坑（都踩了）**：
+
+1. `UserDefaults` 里的 Data 键值必须是**原始 JSON 字节**。写成
+   `plistlib.dumps(json_bytes)` 会双重包装（Data 里再套一层 plist XML），
+   App 读出来就是一段 XML 文本，`JSONDecoder` 直接失败。正确写法：
+   `d["mc.knownPeers"] = json.dumps(rows).encode()`。
+2. 直接改 plist 文件后，运行中的 App 读不到新值，而且 cfprefsd 还可能把内存里
+   的旧值回写覆盖磁盘。必须：改文件 → `killall cfprefsd` → 再启动 App。
+
+### 27.4 本轮部署与验证
+
+- 新构建已部署到 `~/Desktop/MichaelClip.app`（旧版备份为 `MichaelClip.app.bak-*`）。
+- App 重启后 `127.0.0.1:13129` 与 `172.16.20.247:13129` 均返回 200。
+- App 重启后 `mc.knownPeers` 仍是 3 行、端口仍是 13129（App 正常读取，没有
+  再写坏）。
+- `swift docs/selftest-knownpeers.swift` 12/12 ALL PASS。
+
+### 27.5 仍未完成
+
+- **支付宝收款码原图**仍缺（需用户提供 PNG，或在 App 内「设置 → 支持作者」
+  自行选图）。
+- 248/249 需装同一份最新 Windows 构建，才能真正被发现与配对；且需放行
+  TCP 13129 / UDP 5353、关闭系统代理。
+- Windows 端的 `StartupTests` / `SyncServerTests` / `ProtocolCompatibility` /
+  `InteropTests` 在非管理员 Windows 上跑不起来（`HttpListener` 绑 `http://+:{port}/`
+  需要 URLACL 权限），需管理员或提权环境。
