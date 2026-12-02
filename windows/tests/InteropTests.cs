@@ -67,6 +67,7 @@ else
     // wire contract is still exercised, but report the run as a SKIP of the
     // real interop, never as a pass of it.
     inProcessPeer.PortOverride = TestPort.Free();
+    inProcessPeer.LoopbackOnly = true;
     inProcessPeer.Start();
     targetPort = inProcessPeer.Port;
     host = "127.0.0.1";

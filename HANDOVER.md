@@ -1239,6 +1239,32 @@ curl http://172.16.20.248:13129/sync/syncInfo
 本地网络权限 / 防火墙 / ⌘Q 重启 / `lsof -nP -iTCP:13129 -sTCP:LISTEN` 四步。
 注意 49152 在 macOS 上常被系统服务占用，判定里不能把它算成「MichaelClip 在跑」。
 
+### mDNS 探测去重 + 失败退避
+
+`MdnsBrowser` 每 5 秒一轮 PTR，原先每轮都为同一 host 重起一次 11 端口探测；
+对端卡死时一轮最长 11 秒，于是 2~3 个探测并发，日志被同样的失败行刷满。
+
+- `QueueFetch()`：同一 host 同时只跑一个探测（`fetching` 集合）
+- 整轮无结果 → `failedAt[host]` + 20 秒冷却，期间 PTR 再响也不重试；
+  成功则清除
+- 失败时只打一行汇总（`no answer on 11 ports, cooling down 20s`），
+  不再每个端口一条
+- `SyncClient.FetchSyncInfoAsync`：调用方自己设的 1 秒超时不再记 Warn
+  （那是预期结果，不是错误）
+
+实测（Mac 在线）：40 秒内 `syncInfo fetch ... failed` 从每 5 秒 11 条降到 **0 条**，
+发现依旧正常（三条路径都落到 13129）。
+
+### 测试端口：loopback + 端口覆盖
+
+本机只对 `http://+:13129/`…`13134` 做了 URL ACL 保留，随机高位端口非管理员
+绑不上（`拒绝访问`）；而 Windows 的排除端口区间（Hyper-V/WinNAT）又让
+`TcpListener(port 0)` 返回的端口不一定可用。
+
+- `SyncServer.LoopbackOnly`：测试只绑 `http://127.0.0.1:port/`，不需要 ACL
+- `tests/TestPort.cs`：先用 `HttpListener` 真试一次再返回端口，避开排除区间
+- 六个测试统一 `PortOverride + LoopbackOnly`
+
 ### 环境观察
 
 本机有终端安全代理（`Add-Type`、`Assembly.LoadFrom` 被拦），连**本机未监听端口**

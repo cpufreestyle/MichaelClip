@@ -26,6 +26,7 @@ foreach (var a in addrs) Console.WriteLine($"     {a.HostAddress}/{a.NetworkPref
 // Sync server.
 var server = SyncServer.Shared;
 server.PortOverride = TestPort.Free();
+server.LoopbackOnly = true;
 server.Start();
 Check("sync server running", server.IsRunning);
 Check("sync server bound a port", server.Port > 0);

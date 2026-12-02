@@ -22,6 +22,7 @@ void Check(string name, bool ok)
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 var localPeer = SyncServer.Shared;
 localPeer.PortOverride = TestPort.Free();
+localPeer.LoopbackOnly = true;
 localPeer.Start();
 if (localPeer.Port == 0)
 {

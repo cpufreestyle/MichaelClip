@@ -29,6 +29,11 @@ public sealed class SyncServer : IDisposable
     /// Pin the listening port before Start(). Tests set this so they bind a
     /// free port instead of racing the running app for 13129.
     public int? PortOverride { get; set; }
+
+    /// Bind http://127.0.0.1:port/ only. Tests use this: loopback needs no
+    /// URL ACL (this machine only reserves 13129-13134 for the app) and cannot
+    /// collide with the real instance's LAN listener.
+    public bool LoopbackOnly { get; set; }
     /// The prefixes the listener ended up bound to. Useful when the wildcard
     /// prefix was refused and we fell back to concrete interface addresses.
     public string BoundPrefix { get; private set; } = "";
@@ -47,7 +52,9 @@ public sealed class SyncServer : IDisposable
             HttpListener? attempt = null;
             try
             {
-                attempt = Bind(candidate, out var prefix);
+                attempt = LoopbackOnly
+                    ? BindLoopback(candidate, out var prefix)
+                    : Bind(candidate, out prefix);
                 listener = attempt;
                 Port = candidate;
                 IsRunning = true;
@@ -499,6 +506,15 @@ button{background:#3b82f6;color:#fff;border:none;padding:10px 16px;border-radius
     /// is refused, so the app keeps a working local endpoint rather than
     /// dying with no server at all.
     /// </summary>
+    private static HttpListener BindLoopback(int port, out string prefix)
+    {
+        prefix = $"http://127.0.0.1:{port}/";
+        var listener = new HttpListener();
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        return listener;
+    }
+
     private static HttpListener Bind(int port, out string prefix)
     {
         var listener = new HttpListener();

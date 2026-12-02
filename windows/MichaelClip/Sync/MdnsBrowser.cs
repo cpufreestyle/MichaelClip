@@ -32,6 +32,15 @@ public sealed class MdnsBrowser : IDisposable
     private readonly Dictionary<string, DateTime> scannedAt = new();
     private readonly object gate = new();
 
+    // One HTTP sweep per host at a time, and a cool-down after a sweep that
+    // found nothing. Without both, a peer that is up but wedged gets re-probed
+    // by every PTR round (5 s) while a sweep can take 11 s, so two or three
+    // overlap and the log fills with the same eleven failures.
+    private readonly HashSet<string> fetching = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> failedAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object fetchGate = new();
+    private static readonly TimeSpan FailureCooldown = TimeSpan.FromSeconds(20);
+
     public event Action? DevicesChanged;
 
     public sealed class DiscoveredDevice
@@ -231,7 +240,7 @@ public sealed class MdnsBrowser : IDisposable
                 if (txt.TryGetValue("__name__", out var instanceName)
                     && from is IPEndPoint remote)
                 {
-                    _ = FetchOverHttpAsync(instanceName, remote.Address.ToString());
+                    QueueFetch(instanceName, remote.Address.ToString());
                 }
                 return;
             }
@@ -265,6 +274,25 @@ public sealed class MdnsBrowser : IDisposable
         }
     }
 
+    /// Starts an HTTP sweep for a host unless one is already running or the last
+    /// one failed recently. mDNS repeats its PTR query every few seconds; a
+    /// wedged peer would otherwise be swept again before the previous sweep
+    /// even finished.
+    private void QueueFetch(string deviceName, string host)
+    {
+        lock (fetchGate)
+        {
+            if (fetching.Contains(host)) return;
+            if (failedAt.TryGetValue(host, out var at) &&
+                DateTime.UtcNow - at < FailureCooldown)
+            {
+                return;
+            }
+            fetching.Add(host);
+        }
+        _ = FetchOverHttpAsync(deviceName, host);
+    }
+
     /// Reads a peer's SyncInfo over HTTP. mDNS tells us a peer exists and what
     /// it is called; the HTTP route returns the full record including the port
     /// and every address the peer is reachable on.
@@ -295,7 +323,18 @@ public sealed class MdnsBrowser : IDisposable
                 info = candidate;
                 break;
             }
-            if (info is null) return;
+            if (info is null)
+            {
+                // One summary line per sweep instead of eleven per-port
+                // warnings, and remember the failure so the next PTR round
+                // does not repeat it immediately.
+                lock (fetchGate) failedAt[host] = DateTime.UtcNow;
+                Log.Info($"mDNS probe {host}: no answer on {PortCandidates().Count()} ports, " +
+                         $"cooling down {FailureCooldown.TotalSeconds:0}s");
+                return;
+            }
+
+            lock (fetchGate) failedAt.Remove(host);
 
             var device = new DiscoveredDevice
             {
@@ -313,7 +352,12 @@ public sealed class MdnsBrowser : IDisposable
         }
         catch (Exception ex)
         {
+            lock (fetchGate) failedAt[host] = DateTime.UtcNow;
             Log.Warn($"syncInfo fetch for {deviceName} failed: {ex.Message}");
+        }
+        finally
+        {
+            lock (fetchGate) fetching.Remove(host);
         }
     }
 

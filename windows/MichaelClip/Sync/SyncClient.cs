@@ -48,7 +48,14 @@ public static class SyncClient
         }
         catch (Exception ex)
         {
-            Log.Warn($"syncInfo fetch {host}:{port} failed: {ex.Message}");
+            // A caller-imposed deadline (the discovery sweeps cut each port at
+            // 1 s) is expected on a closed or filtered port, not an error.
+            // Logging it as a warning turned a single wedged peer into a wall
+            // of identical lines.
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                Log.Warn($"syncInfo fetch {host}:{port} failed: {ex.Message}");
+            }
             return null;
         }
     }
