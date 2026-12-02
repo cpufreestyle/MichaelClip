@@ -359,6 +359,15 @@ public final class SyncServer {
                 JSONObject o = new JSONObject(body);
                 String rel = o.optString("relativePath", "");
                 if (rel.isEmpty()) return HttpResponse.badRequest("missing relativePath");
+                // The sender may address bytes either as "<base>/<rel>" or
+                // with the base passed separately (image items reference
+                // paths under images/). Mirror the macOS and Windows servers:
+                // when base is given and rel does not already carry it,
+                // prepend it.
+                String base = o.optString("basePath", "");
+                if (!base.isEmpty() && !rel.startsWith(base + "/")) {
+                    rel = base + "/" + rel;
+                }
                 java.io.File root = AppPaths.userData();
                 java.io.File target = new java.io.File(root, rel).getCanonicalFile();
                 if (!target.getPath().startsWith(root.getCanonicalPath()) || !target.exists()) {
