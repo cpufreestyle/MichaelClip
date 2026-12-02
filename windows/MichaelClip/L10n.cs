@@ -120,6 +120,16 @@ public static class L10n
         "Could not reach the other device. Check it is awake and on the same network.",
         "连不上对方。确认那台设备醒着、并且在同一个网络里。");
     public static string PairingOk => T("Paired with {0}.", "已与 {0} 配对。");
+
+    // Search filters
+    public static string FilterAllTime => T("All time", "全部时间");
+    public static string FilterToday => T("Today", "今天");
+    public static string FilterLast7Days => T("Last 7 days", "近 7 天");
+    public static string FilterLast30Days => T("Last 30 days", "近 30 天");
+    public static string AllSources => T("All sources", "全部来源");
+    public static string LocalSource => T("This device", "本机");
+    public static string SearchNoResult => T("No match", "没有匹配");
+    public static string SearchCount => T("{0} results", "{0} 条");
     public static string PairWithDevice => T("Pair a device", "配对设备");
     public static string Pair => T("Pair", "配对");
     public static string RotateCode => T("New code", "换一个");

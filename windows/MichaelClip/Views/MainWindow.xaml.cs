@@ -110,27 +110,7 @@ public partial class MainWindow : Window
     /// Renders the window to a PNG. Only reachable via --shot <path>.
     private void CaptureTo(string path)
     {
-        try
-        {
-            UpdateLayout();
-            var dpi = VisualTreeHelper.GetDpi(this);
-            var w = Math.Max(1, (int)Math.Round(ActualWidth * dpi.DpiScaleX));
-            var h = Math.Max(1, (int)Math.Round(ActualHeight * dpi.DpiScaleY));
-            var rtb = new RenderTargetBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY,
-                PixelFormats.Pbgra32);
-            rtb.Render(this);
-
-            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
-            using var stream = System.IO.File.Create(path);
-            encoder.Save(stream);
-            Sync.Log.Info($"shot saved {path} ({w}x{h})");
-        }
-        catch (Exception ex)
-        {
-            Sync.Log.Warn($"shot failed: {ex.Message}");
-        }
-
+        WindowShot.Save(this, path);
         Application.Current.Shutdown();
     }
 
@@ -229,6 +209,16 @@ public partial class MainWindow : Window
             if (args[i] == "--search")
             {
                 Services.ShortcutActions.Shared.SearchWindow.ShowSearch();
+                // --shot with --search targets the search popup, so the filter
+                // bar can be checked the same way the screens are.
+                if (App.ShotPath is { Length: > 0 } searchShot)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        WindowShot.Save(Services.ShortcutActions.Shared.SearchWindow, searchShot);
+                        Application.Current.Shutdown();
+                    }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
                 return;
             }
             if (args[i] == "--screen" && i + 1 < args.Length)

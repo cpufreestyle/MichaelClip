@@ -15,6 +15,13 @@ public partial class SearchWindow : Window
     private readonly ObservableCollection<PasteCardVm> results = new();
     private int selectedIndex = -1;
 
+    /// null means "all sources"; otherwise the raw source value to keep.
+    /// Raw, not the display label, so "本机" (empty source) filters correctly.
+    private string? sourceChoice;
+
+    /// Display label -> raw source value for the source dropdown.
+    private readonly Dictionary<string, string> sourceKeys = new();
+
     public SearchWindow()
     {
         InitializeComponent();
@@ -22,6 +29,27 @@ public partial class SearchWindow : Window
         ResultsList.SelectionChanged += (_, _) =>
         {
             selectedIndex = ResultsList.SelectedIndex;
+        };
+
+        foreach (var label in new[]
+                 {
+                     L10n.FilterAllTime, L10n.FilterToday,
+                     L10n.FilterLast7Days, L10n.FilterLast30Days
+                 })
+        {
+            TimeFilter.Items.Add(label);
+        }
+        TimeFilter.SelectedIndex = 0;
+        TimeFilter.SelectionChanged += (_, _) => Refresh();
+
+        SourceFilter.SelectionChanged += (_, _) =>
+        {
+            sourceChoice = SourceFilter.SelectedIndex <= 0
+                ? null
+                : sourceKeys.TryGetValue(SourceFilter.SelectedItem as string ?? "", out var raw)
+                    ? raw
+                    : null;
+            Refresh();
         };
 
         SearchBox.TextChanged += (_, _) =>
@@ -41,6 +69,9 @@ public partial class SearchWindow : Window
     {
         SearchBox.Text = "";
         selectedIndex = -1;
+        // Devices appear and disappear between openings, so rebuild the source
+        // list from the current history instead of caching it once.
+        ReloadSourceFilter();
         Refresh();
 
         Show();
@@ -72,14 +103,12 @@ public partial class SearchWindow : Window
 
     private void Refresh()
     {
-        var q = SearchBox.Text?.Trim() ?? "";
-
         // Reuse the view models by id: rebuilding 500 of them on every
         // keystroke threw away the cached display strings for the whole list.
         var keep = new HashSet<long>();
         for (var i = 0; i < results.Count; i++)
         {
-            if (!results[i].Data.Matches(q)) continue;
+            if (!Passes(results[i].Data)) continue;
             keep.Add(results[i].Id);
         }
 
@@ -91,7 +120,7 @@ public partial class SearchWindow : Window
         var index = 0;
         foreach (var item in PasteStore.Shared.Items)
         {
-            if (!item.Matches(q)) continue;
+            if (!Passes(item)) continue;
             var existing = IndexOf(item.Id);
             if (existing < 0)
             {
@@ -104,8 +133,50 @@ public partial class SearchWindow : Window
             index++;
         }
 
+        CountLabel.Text = results.Count == 0
+            ? L10n.SearchNoResult
+            : string.Format(L10n.SearchCount, results.Count);
+
         ResultsList.SelectedIndex = selectedIndex >= 0 && selectedIndex < results.Count
             ? selectedIndex : 0;
+    }
+
+    /// Text query plus the two filters. The rules live in PasteFilter so they can
+    /// be tested without a window; the "keep" pass and the rebuild pass must
+    /// never disagree about what a match is.
+    private bool Passes(PasteData data)
+        => PasteFilter.Passes(data, SearchBox.Text?.Trim(), TimeFilter.SelectedIndex, sourceChoice);
+
+    /// Rebuilds the source dropdown from the current history, keeping the
+    /// previous selection when that device is still present.
+    private void ReloadSourceFilter()
+    {
+        var previous = sourceChoice;
+        var raws = PasteStore.Shared.Items
+            .Select(i => i.Source ?? "")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        SourceFilter.Items.Clear();
+        sourceKeys.Clear();
+        SourceFilter.Items.Add(L10n.AllSources);
+        foreach (var raw in raws)
+        {
+            var label = string.IsNullOrWhiteSpace(raw) ? L10n.LocalSource : raw;
+            if (sourceKeys.ContainsKey(label)) continue;
+            sourceKeys[label] = raw;
+            SourceFilter.Items.Add(label);
+        }
+
+        // Restore the previous choice when that source is still in the history.
+        var idx = 0;
+        if (previous != null)
+        {
+            var label = sourceKeys.FirstOrDefault(kv => kv.Value == previous).Key;
+            if (label != null) idx = SourceFilter.Items.IndexOf(label);
+        }
+        SourceFilter.SelectedIndex = idx < 0 ? 0 : idx;
     }
 
     private int IndexOf(long id)

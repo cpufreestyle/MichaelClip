@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="Search"
-        Height="332" Width="560"
+        Height="396" Width="560"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -52,6 +52,7 @@
             BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
@@ -100,8 +101,37 @@
                 </Grid>
             </Border>
 
+            <!-- filter bar: time range, source device, result count -->
+            <Border Grid.Row="1" Background="{DynamicResource SurfaceLowest}"
+                    Padding="20,0,20,10" CornerRadius="0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox x:Name="TimeFilter" Grid.Column="0"
+                              Width="104" Height="26" FontSize="12"
+                              VerticalAlignment="Center"
+                              ToolTip="按时间筛选" />
+
+                    <ComboBox x:Name="SourceFilter" Grid.Column="1"
+                              Width="150" Height="26" FontSize="12"
+                              Margin="8,0,0,0"
+                              VerticalAlignment="Center"
+                              ToolTip="按来源设备筛选" />
+
+                    <TextBlock x:Name="CountLabel" Grid.Column="2"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               Foreground="{DynamicResource OnSurfaceVariant}" />
+                </Grid>
+            </Border>
+
             <!-- results list -->
-            <ListBox Grid.Row="1" x:Name="ResultsList"
+            <ListBox Grid.Row="2" x:Name="ResultsList"
                      Background="Transparent" BorderThickness="0"
                      Margin="8,8,8,12" Padding="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
