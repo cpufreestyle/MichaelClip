@@ -238,7 +238,7 @@ xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClipWatch \
 
 **根因**：服务端用 `peerId` 作 key 存 token，而 `peerId` 取自 **body 里的
 `appInstanceId`**。Android 的 `PairingClient` 只把它放进了 HTTP header，
-于是服务端回退到 `signPublicKey` 当 key —— token 存在 `dGVzdA==` 这种键下，
+于是服务端回退到 `signPublicKey` 当 key —— token 存在一段 base64 公钥形式的键下，
 客户端却拿 `appInstanceId` 去校验，永远对不上。
 （可在容器里直接看到证据：
 ~/Library/Containers/com.michaelqiu.clip/Data/Library/Preferences/com.michaelqiu.clip.plist
