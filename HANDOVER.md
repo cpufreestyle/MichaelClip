@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 27 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 28 节）
 
 ## 1. 项目是什么
 
@@ -1732,3 +1732,46 @@ Mac 本机的 plist 里**，不会自动消失。实测读出 6 行，其中 5 �
 - Windows 端的 `StartupTests` / `SyncServerTests` / `ProtocolCompatibility` /
   `InteropTests` 在非管理员 Windows 上跑不起来（`HttpListener` 绑 `http://+:{port}/`
   需要 URLACL 权限），需管理员或提权环境。
+
+---
+
+## 28. 2026-12-02 双向图片同步真机实测
+
+§27 完成 macOS 编译修复与 KnownPeers 清理后，在两个方向都做了端到端实测。
+
+### 28.1 实测数据
+
+| 方向 | 证据 | 结果 |
+| --- | --- | --- |
+| Windows → Mac | Windows 放 400×300 蓝底黄椭圆到剪贴板 → `captured image 6786D96C-.../D63BC7B9-....png (1725 B)` → `push to 172.16.20.247:13129 -> HTTP 200` → Mac 端 `/pull/file` 返回 **1725 B**，与源文件一致 | ✓ |
+| Mac → Windows | Windows 日志 `stored fetched file images/933C3D13-.../433C8EE6-....png (1391224 B)`；`images/` 下出现 Mac 实例 `933C3D13` 的分组 | ✓ |
+
+修复前后对照最有说服力——Mac 端同为 Windows 推来的图片：
+
+```
+08:39 推的 13934 B（旧构建） -> 未下载
+08:39 推的 13934 B（旧构建） -> 未下载
+10:21 推的  1725 B（新构建） -> 已下载 1725 B
+```
+
+`adoptPeerAppInstanceId` 把 Mac 的实例 ID 从旧的 `F9F6B822-...` 修正为
+载荷里的真实值 `933C3D13-...`，`images/` 里出现的正确分组就是 §27.3
+脏数据清理 + 自愈逻辑生效的证据。
+
+### 28.2 两个复测时容易踩的坑
+
+1. **`/pull/paste` 返回的是扁平结构**。`relativePathList` / `basePath`
+   在顶层，不在 `pasteAppearItem` 下面。用 `$_.pasteAppearItem.basePath`
+   去读会全是空，看起来像「Mac 解析失败」，实际字段一直是好的。
+2. **token 有方向性**。Windows `settings.json` 里 `mc.peerTokens` 存的是
+   Mac 作为接收方签发给 Windows 的 token。拿它去调 Mac 的 `/pull/file`
+   会 403，但这不代表链路有问题——真实接收路径用 `KnownPeers` 里记录的
+   对端地址和对应方向的 token 自动拉取，实测返回 200。
+
+### 28.3 残留
+
+- Mac 列表里 08:39 那两张旧图仍没有字节：当时 Mac 跑的是旧代码，
+  那两张从未下载成功，属于历史数据，重新复制一张即可。
+- Windows 本机残留（沙箱策略拦了 `Remove-Item`，只能手动清理）：
+  `%TEMP%\michaelclip-old-publish-20261201-221149`（约 145 MB）与
+  桌面 `MichaelClip（旧快捷方式）.bak`。
