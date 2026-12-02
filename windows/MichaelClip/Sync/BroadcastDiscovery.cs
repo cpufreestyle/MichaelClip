@@ -25,6 +25,8 @@ public sealed class BroadcastDiscovery : IDisposable
     private System.Timers.Timer? timer;
     private readonly Dictionary<string, BroadcastPeer> found = new();
     private readonly Dictionary<string, DateTime> lastResolve = new();
+    private readonly Dictionary<string, string> lastResolvedLog = new();
+    private readonly Dictionary<string, string> lastFoundLog = new();
     private readonly Dictionary<string, DateTime> lastAnswer = new();
     private readonly object gate = new();
 
@@ -115,12 +117,20 @@ public sealed class BroadcastDiscovery : IDisposable
                     }
                     lastResolve[peerName] = now;
                     var existing = found.TryGetValue(peerName, out var cur) ? cur : null;
-                    if (existing == null || existing.Port == 0)
+                    if (existing == null || existing.Port == 0 || existing.Host != host)
                     {
                         found[peerName] = new BroadcastPeer(peerName, host, 0);
                     }
                 }
-                Log.Info($"found peer {peerName} at {host}, resolving sync port");
+                lock (gate)
+                {
+                    var signature = $"{host}";
+                    if (!lastFoundLog.TryGetValue(peerName, out var previous) || previous != signature)
+                    {
+                        lastFoundLog[peerName] = signature;
+                        Log.Info($"found peer {peerName} at {host}, resolving sync port");
+                    }
+                }
                 _ = ResolvePeerPortAsync(peerName, host);
             }
             catch (Exception ex) when (listener != null)
@@ -161,11 +171,19 @@ public sealed class BroadcastDiscovery : IDisposable
                     continue;
 
                 var resolvedHost = info.EndpointInfo.PickBestHost() ?? host;
+                var signature = $"{resolvedHost}:{port}";
+                bool changed;
                 lock (gate)
                 {
+                    // The UDP probe fires constantly; only log the first
+                    // resolution and real address changes. The peer event
+                    // still fires every time so the UI stays in sync.
+                    changed = !lastResolvedLog.TryGetValue(peerName, out var previous)
+                        || previous != signature;
+                    lastResolvedLog[peerName] = signature;
                     found[peerName] = new BroadcastPeer(peerName, resolvedHost, port);
                 }
-                Log.Info($"resolved peer {peerName} at {resolvedHost}:{port}");
+                if (changed) Log.Info($"resolved peer {peerName} at {resolvedHost}:{port}");
                 PeersChanged?.Invoke();
                 return;
             }

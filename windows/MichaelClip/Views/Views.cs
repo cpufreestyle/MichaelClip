@@ -1146,7 +1146,7 @@ internal static class Views
             Foreground = (Brush)Application.Current.Resources["OnSurface"]
         });
 
-        var latest = PasteStore.Shared.All().FirstOrDefault();
+        var latest = PasteStore.Shared.Latest();
         sendPanel.Children.Add(new TextBlock
         {
             Text = latest == null ? L10n.NoPasteboardActivity : new PasteCardVm(latest).Title,

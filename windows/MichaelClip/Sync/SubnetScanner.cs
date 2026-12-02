@@ -27,6 +27,11 @@ public sealed class SubnetScanner
 
     private const int Parallelism = 64;
 
+    /// A TCP sweep runs every minute. Logging the same device at the same
+    /// address each time filled the history log faster than any other source.
+    private static readonly Dictionary<string, string> LastScanLog = new();
+    private static readonly object LogGate = new();
+
     // Serialises scans instead of dropping concurrent calls: the manual refresh
 // button must return a fresh sweep, not whatever the minute timer started.
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -176,7 +181,15 @@ public sealed class SubnetScanner
                 ResolvedHost = host,
                 ResolvedPort = port
             });
-            Log.Info($"scan found {info.EndpointInfo.DeviceName} at {host}:{port}");
+            var signature = $"{host}:{port}";
+            var key = info.EndpointInfo.DeviceId;
+            lock (LogGate)
+            {
+                if (LastScanLog.TryGetValue(key, out var previous) && previous == signature)
+                    return true;
+                LastScanLog[key] = signature;
+            }
+            Log.Info($"scan found {info.EndpointInfo.DeviceName} at {signature}");
             return true;
         }
         catch

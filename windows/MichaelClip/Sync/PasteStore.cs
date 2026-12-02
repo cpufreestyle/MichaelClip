@@ -74,6 +74,13 @@ public sealed class PasteStore
         lock (gate) return items.ToList();
     }
 
+    /// The newest row, without allocating a 500-element copy just to take
+    /// the first item. Used by the "send clipboard" action.
+    public PasteData? Latest()
+    {
+        lock (gate) return items.Count == 0 ? null : items[0];
+    }
+
     /// Drops the oldest rows until the store fits maxStorageMB. Mirrors the
     /// macOS storage settings: once the cap is exceeded, trim down to
     /// (cap × cleanupPercent/100) so the file does not churn on every paste.
