@@ -15,6 +15,13 @@ public sealed class PairingClient
     public string Status { get; private set; } = "Not paired";
     public string? LastError { get; private set; }
 
+    /// Why the last pairing attempt failed, in terms the UI can translate.
+    /// The peer rotates its code every few minutes, so "expired" is a routine
+    /// outcome and deserves its own message rather than a raw HTTP body.
+    public enum TrustFailure { None, CodeExpired, CodeRejected, Network, Other }
+
+    public TrustFailure LastFailure { get; private set; } = TrustFailure.None;
+
     // Same reasoning as SyncClient: LAN traffic must never go through a proxy.
     private static readonly HttpClient Http = SyncClient.CreateLanClient(TimeSpan.FromSeconds(5));
 
@@ -77,6 +84,7 @@ public sealed class PairingClient
                 KnownPeers.SavePeerToken(host, port, peerToken);
                 Status = "Trusted";
                 LastError = null;
+                LastFailure = TrustFailure.None;
 
                 // Remember the address so this peer stays reachable when
                 // discovery is not. The app instance id has to be the peer's,
@@ -103,12 +111,21 @@ public sealed class PairingClient
 
             Status = "Rejected";
             LastError = $"HTTP {(int)response.StatusCode} {text}";
+            // The peer rotates its 6-digit code every few minutes; typing the
+            // previous one is by far the most common failure, so tell it apart
+            // from a plain rejection instead of showing the raw JSON body.
+            LastFailure = text.Contains("expired", StringComparison.OrdinalIgnoreCase)
+                ? TrustFailure.CodeExpired
+                : (int)response.StatusCode == 403
+                    ? TrustFailure.CodeRejected
+                    : TrustFailure.Other;
             return null;
         }
         catch (Exception ex)
         {
             Log.Warn($"trust failed: {ex.Message}");
             Status = "Failed";
+            LastFailure = TrustFailure.Network;
             LastError = ex.Message;
             return null;
         }

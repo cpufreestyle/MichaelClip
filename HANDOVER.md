@@ -1239,6 +1239,17 @@ curl http://172.16.20.248:13129/sync/syncInfo
 本地网络权限 / 防火墙 / ⌘Q 重启 / `lsof -nP -iTCP:13129 -sTCP:LISTEN` 四步。
 注意 49152 在 macOS 上常被系统服务占用，判定里不能把它算成「MichaelClip 在跑」。
 
+### 配对失败不再弹原始 JSON
+
+用户输入过期配对码后弹出 `HTTP 403 {"error":"Pairing code expired"}` 的系统对话框，
+且对话框盖住了下面的「正在发现 / 设备列表」，看起来像界面被截断。
+
+- `PairingClient.TrustFailure` 枚举（CodeExpired / CodeRejected / Network / Other），
+  从响应体里识别 `expired`，UI 再翻译成人话
+- 配对结果改为卡片内联一行（成功绿 / 失败红），不再用 MessageBox；
+  前置校验（位数不对、没选设备、端口未就绪）同样内联
+- 静态提示常驻：「输入对方屏幕上显示的 6 位配对码。这个码每 5 分钟自动更换。」
+
 ### mDNS 探测去重 + 失败退避
 
 `MdnsBrowser` 每 5 秒一轮 PTR，原先每轮都为同一 host 重起一次 11 端口探测；

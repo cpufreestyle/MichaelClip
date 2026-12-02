@@ -48,6 +48,9 @@ public partial class MainWindow : Window
     public TextBox? DiagnoseOutput { get; set; }
     public Button? DiagnoseButton { get; set; }
 
+    /// Result line under the pairing row on the device page.
+    public TextBlock? PairStatus { get; set; }
+
     /// The paste the user has selected in the list, used by the paste
     /// shortcuts. Null when nothing is selected.
     public PasteData? SelectedItem { get; private set; }
@@ -697,8 +700,7 @@ public partial class MainWindow : Window
         var code = PairingInput.Text.Trim();
         if (code.Length != PairingCode.CodeLength)
         {
-            MessageBox.Show(this, L10n.PairingCodeHint, Brand.AppName,
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            SetPairStatus(L10n.PairingCodeHint, false);
             return;
         }
 
@@ -735,14 +737,12 @@ public partial class MainWindow : Window
 
         if (string.IsNullOrEmpty(SelectedHost))
         {
-            MessageBox.Show(this, L10n.SelectDeviceFirst, Brand.AppName,
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            SetPairStatus(L10n.SelectDeviceFirst, false);
             return;
         }
         if (SelectedPort <= 0)
         {
-            MessageBox.Show(this, L10n.PortNotReady, Brand.AppName,
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            SetPairStatus(L10n.PortNotReady, false);
             return;
         }
 
@@ -754,10 +754,19 @@ public partial class MainWindow : Window
                 SelectedHost, SelectedPort, code, SelectedAppId, SelectedDeviceId);
             pairedNow = token != null;
 
-            MessageBox.Show(this,
-                token != null ? L10n.Paired : (PairingClient.Shared.LastError ?? L10n.SendFailed),
-                Brand.AppName, MessageBoxButton.OK,
-                token != null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            // Inline result, not a modal box. A rotated code is routine, so it
+            // gets a plain sentence instead of "HTTP 403 {json}".
+            SetPairStatus(pairedNow
+                ? string.Format(L10n.PairingOk, SelectedHost)
+                : PairingClient.Shared.LastFailure switch
+                {
+                    PairingClient.TrustFailure.CodeExpired => L10n.PairingCodeExpired,
+                    PairingClient.TrustFailure.CodeRejected => L10n.PairingCodeRejected,
+                    PairingClient.TrustFailure.Network => L10n.PairingUnreachable,
+                    _ => L10n.SendFailed
+                },
+                pairedNow);
+            if (pairedNow) PairingInput.Text = "";
         }
         finally
         {
@@ -766,6 +775,14 @@ public partial class MainWindow : Window
             // "pair then send" to "send clipboard" the moment a token exists.
             ReloadDevices(force: pairedNow);
         }
+    }
+
+    /// Writes the pairing result line, colouring it by outcome.
+    private void SetPairStatus(string text, bool ok)
+    {
+        if (PairStatus == null) return;
+        PairStatus.Text = text;
+        PairStatus.Foreground = (Brush)Resources[ok ? "Success" : "Error"];
     }
 
     private async System.Threading.Tasks.Task PushToAsync(string host, int port)

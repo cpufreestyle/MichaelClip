@@ -106,6 +106,20 @@ public static class L10n
     // Devices screen
     public static string LocalPairingCode => T("This device's pairing code", "本机配对码");
     public static string PairingCodeHint => T("6-digit pairing code", "6 位配对码");
+    public static string PairingCodeHintLong => T(
+        "Type the 6-digit code shown on the other device. It changes every 5 minutes.",
+        "输入对方屏幕上显示的 6 位配对码。这个码每 5 分钟自动更换。");
+    public static string PairingCodeExpired => T(
+        "That code has expired — the other device rotates it every 5 minutes. "
+        + "Read the current code from its screen and try again.",
+        "这个配对码已经过期（对方每 5 分钟换一次）。请看一眼对方屏幕上的新码，重新输入。");
+    public static string PairingCodeRejected => T(
+        "The other device rejected the code. Check the digits and try again.",
+        "对方拒绝了这个配对码。核对一下数字再试。");
+    public static string PairingUnreachable => T(
+        "Could not reach the other device. Check it is awake and on the same network.",
+        "连不上对方。确认那台设备醒着、并且在同一个网络里。");
+    public static string PairingOk => T("Paired with {0}.", "已与 {0} 配对。");
     public static string PairWithDevice => T("Pair a device", "配对设备");
     public static string Pair => T("Pair", "配对");
     public static string RotateCode => T("New code", "换一个");

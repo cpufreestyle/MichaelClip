@@ -559,7 +559,25 @@ internal static class Views
         pairRow.Children.Add(pairLabel);
         pairRow.Children.Add(inputHost);
         pairRow.Children.Add(pairButton);
-        pairCard.Child = pairRow;
+
+        // Result line instead of a modal box: pairing failures used to surface
+        // as "HTTP 403 {"error":"Pairing code expired"}" in a system dialog,
+        // which is both ugly and unreadable. The hint doubles as the resting
+        // text so the row always explains what the code is.
+        var pairStatus = new TextBlock
+        {
+            Text = L10n.PairingCodeHintLong,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 0, 0),
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        host.PairStatus = pairStatus;
+
+        var pairStack = new StackPanel();
+        pairStack.Children.Add(pairRow);
+        pairStack.Children.Add(pairStatus);
+        pairCard.Child = pairStack;
         root.Children.Add(pairCard);
 
         // Discovered devices
