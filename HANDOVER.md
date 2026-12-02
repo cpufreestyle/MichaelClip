@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 25 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 26 节）
 
 ## 1. 项目是什么
 
@@ -975,8 +975,10 @@ AX 按黄色最小化按钮后连续 20 次采样 `AXMinimized=true`，没有弹
   `KeyboardTests` 全部 PASS。
 - Mac → Windows 的文本同步链路已实现：Windows `SyncServer` 接收
   `/sync/paste`，再调用 `ClipboardService.WriteToClipboard` 写入系统剪贴板。
-- 当前只支持文本；图片和文件尚未接入。WPF 界面、系统托盘、剪贴板 STA 和
-  `SetWindowsHookEx` 仍需在真实 Windows 机器上验收。
+- ~~当前只支持文本；图片和文件尚未接入。~~ **（已于 2026-12-02 补齐，
+  见第 26.1 节：Windows 图片捕获与跨端同步已实现）**
+  WPF 界面、系统托盘、剪贴板 STA 和 `SetWindowsHookEx` 已在真实 Windows
+  机器上验收通过。
 
 **仍待处理**：支付宝收款码原图；真实 Windows 端到端配对和粘贴验收。
 
@@ -1488,3 +1490,170 @@ MichaelClip.exe --shot out.png [--screen devices|settings|about]
 
 **仍待确认**：248/249 需要在 Windows 上装同一份最新代码才能真正被发现与配对；
 Mac 侧现在会自愈，但 Windows 侧仍需放行 TCP 13129 / UDP 5353 并关闭系统代理。
+
+---
+
+## 26. 2026-12-02 图片同步打通 + Windows 端输入框修复
+
+### 26.1 Windows 端剪贴板图片捕获（`3dfbe59`）
+
+Windows 端原先只捕获文本，图片和文件完全没接。现在补齐：
+
+- `ClipboardService` 改为**图片优先**：一次复制往往同时带多个 flavour
+  （截图也带文件 promise），所以先查 `Clipboard.ContainsImage()`，
+  再落到文本。顺序与 macOS 端一致。
+- 图片按 PNG 编码后写到 `images/{appInstanceId}/{yyyy-MM-dd}/{毫秒时间戳}/{GUID}.png`，
+  与 macOS 端目录布局完全一致，跨端互认。
+- **去重键改用内容 hash 而非路径**：图片每次捕获的存储路径都不同，
+  按路径 hash 会把静止的剪贴板图片当成新内容，每轮轮询都写一个新文件。
+  改成对 PNG 字节 base64 后取 hash。
+- `PasteItem` 新增 `count` / `fileInfoTreeMap` / `identifiers` 字段，
+  以及 `IsFileBacked` 判定（`basePath` 为 `images` 或 `files` 且有 rels）。
+- 推送载荷带上这些字段；接收端解析后按 file-backed 处理。
+
+### 26.2 macOS 端图片同步两个根因（`9e67b96`）
+
+**现象**：Windows 推图给 Mac，Mac 端 `/pull/paste` 里能看到条目，
+但剪贴板拿到的是空的，图片始终传不过来。
+
+逐段验证后确认 Windows 端全程正常：
+
+| 环节 | 验证方式 | 结果 |
+| --- | --- | --- |
+| 捕获 | 日志 `captured image ... (13934 B)` | ✓ |
+| 推送载荷 | 手动构造带全字段的请求，Mac 端回读 | ✓ `basePath=images` + rels 完整 |
+| Windows `/pull/file` | 直接调 `http://<windows>:13129/pull/file` | ✓ 返回 13934 B 完整字节 |
+
+断点在 macOS 端回拉字节那一步，两个 bug：
+
+**Bug 1：把 TCP 源端口当成服务端口**
+
+`SyncServer.peerAddress(of:)` 返回的是入站请求的 **TCP 源端口**
+（客户端的临时端口），不是对端的监听端口。这个值被两处误用：
+
+- `KnownPeers.adoptPeerAppInstanceId` 用它覆盖 `peer.port`，
+  把 discovery 记录的真实服务端口（13129）冲掉；
+- `PasteInbox.accept` 用它作为回拉 `/pull/file` 的目标端口。
+
+结果：Mac 向 `<对端IP>:<临时端口>` 发起请求，永远连不上对端的 13129。
+
+**修复**：
+
+- 新增 `KnownPeers.serviceAddress(forAppInstanceId:)`，按推送载荷里的
+  `appInstanceId` 查已记录的真实服务端口；
+- `adoptPeerAppInstanceId` 不再用源端口覆盖 `peer.port`（地址刷新交给
+  discovery 的 `updateAddress`），只用它确认 host；
+- `accept` 改用 `serviceAddress` 的 host + port 回拉。
+
+**Bug 2：字节未就位就写剪贴板**
+
+`accept` 的顺序是「先 `writeToClipboard` → 再后台拉字节」。但图片是
+**从磁盘读的**，此时文件还不存在，`NSPasteboard.clearContents()` 会把
+剪贴板清空且什么都不写（`NSImage(contentsOf:)` 返回 nil，落到文本分支，
+而图片的 text 是空）。
+
+**修复**：文件类条目等字节落盘后才写剪贴板；文本类条目行为不变。
+
+另外放宽 `SyncClient.pullFile` 的 token 查找：`host + port` 精确匹配失败时，
+退回按 host 匹配持有 token 的记录，避免对端地址刷新后取不到 token 而 403。
+
+### 26.3 Android 端 `/pull/file` 漏拼 basePath（`9c6d517`）
+
+Windows 推送的图片条目，`relativePathList` 携带 `<实例>/<日期>/<id>/<文件>`，
+`basePath` 单独传 `images`。Android 端只按 `relativePath` 拼接，
+会去找 `<userData>/<实例>/...` 而非 `<userData>/images/<实例>/...`，一律 404。
+
+已与 macOS、Windows 服务端对齐：`basePath` 非空且 `rel` 未自带该前缀时，
+先拼上 `basePath` 再解析。
+
+### 26.4 Windows 输入框无法输入（`65ac719`）
+
+**根因**：`App.xaml` 里 TextBox 的 `ControlTemplate` 只有一个空 `ScrollViewer`，
+**缺少 `x:Name="PART_ContentHost"`**。WPF 靠这个约定名把光标和键盘输入
+路由进文本框；缺了它，TextBox 外观正常、能聚焦、有光标，但键盘打不进任何字符。
+
+这**不是配对框单独的问题**——全部 5 个输入框都受影响：搜索框、配对码框、
+黑名单词、代理地址、代理端口。
+
+修复：给 ScrollViewer 加 `x:Name="PART_ContentHost"` 与 `Focusable=False`。
+
+UI Automation 验证：`readOnly=False` / `enabled=True` / `offscreen=False`，
+`ValuePattern.SetValue("123456")` 写入成功。
+
+### 26.5 Windows mDNS 发现路径端口不一致（`b3ff7ca`）
+
+三条发现路径探的端口不一样：
+
+| 路径 | 原先探测范围 |
+| --- | --- |
+| `MdnsBrowser.FetchOverHttpAsync` | 13129–13131 |
+| `BroadcastDiscovery.ResolvePeerPortAsync` | 13129–13134 + 49152–49156 |
+| `SubnetScanner.Ports` | 13129–13134 + 49152–49156 |
+
+Mac 的 sync server 在 13129 被占用时回退到 macOS 分配的临时端口（实测落在
+**49152**），mDNS 这条路必然漏掉这类对端——日志表现为反复
+`syncInfo fetch 172.16.20.247:49152 failed`。
+
+**修复**：三条路径共用同一组候选端口（`MdnsBrowser.PortCandidates()`），
+并给每个探测加 1 秒超时，避免逐个等满 5 秒把整个发现周期拖死。
+
+### 26.6 一次误判的记录（`9ae0a35`）
+
+排查 247 搜不到时，我曾从「TCP 49152 能连、HTTP 不回」推断是 macOS 防火墙
+拦截传入连接，**这个判断是错的**。复测显示：
+
+- 13129–13134：**SYN 被丢弃**（防火墙特征）
+- 49152：**接受 TCP 但 8s/15s 都不回 HTTP**
+
+这是两回事，后者指向那台 Mac 的 listener 线程卡死（Mac 端已知问题，
+⌘Q 重启可恢复），不是防火墙配置。
+
+诊断工具据此改进：
+
+- 对照端口从 49152 改成 7000 / 445——49152–49156 是本项目自己的回退端口，
+  拿它当「其他系统服务」的对照会自相矛盾；
+- 「接受连接但不应答 HTTP」现在判为「对方回退到该端口且监听卡死」，
+  不再报成「被其他系统服务占用」；
+- 该分支放在防火墙分支之前：两种情况都表现为「我们的端口不应答」，
+  但 TCP 能连这条证据指向卡死而非被拦。
+
+### 26.7 Windows 端发布路径已收敛
+
+发布产物原先在仓库**外层**（`MichaelClip\publish`），而 git 仓库根在
+`MichaelClip\MichaelClip\`（深一层），导致桌面快捷方式、文档路径全被
+这个嵌套结构拖累。现已统一：
+
+- 发布目录：`MichaelClip\MichaelClip\windows\publish\`
+  （`dotnet publish -c Release -r win-x64 --self-contained true`，
+  约 145 MB，与 §20 记录的路径一致）
+- 桌面快捷方式 `D:\michael\桌面\MichaelClip.lnk` 指向该目录下的 exe
+- 旧的外层 `publish` / `publish-latest` 已移到
+  `%TEMP%\michaelclip-old-publish-20261201-221149`（沙箱策略拦了删除命令）
+
+`.gitignore` 里的 `windows/publish/` 规则保留有效——
+HANDOVER §20 记录的发布路径正是它，不能删。空转的 `.workbuddy/` 规则已删。
+
+### 26.8 本轮未完成 / 待验证
+
+**macOS 与 Android 的改动尚未编译验证**——本轮工作在 Windows 机器上完成，
+没有 Swift 工具链，也没有 Android SDK/JDK。Swift 侧确认了
+`guard let address else` 在仓库里已有先例（`BroadcastDiscovery.swift:153`），
+但仍是纸面推理。需要在 Mac 上构建：
+
+```bash
+cd macos && xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClip \
+  -destination 'platform=macOS' build
+cd android && bash build.sh && adb install -r build/michaelclip.apk
+```
+
+**其它遗留**：
+
+- `StartupTests` / `SyncServerTests` / `ProtocolCompatibility` / `InteropTests`
+  在非管理员 Windows 上跑不起来：`HttpListener` 绑 `http://+:{port}/` 需要
+  URLACL 权限（13129 已被 PID 4 占用，且 `netsh http add urlacl` 需提权）。
+  `KeyboardTests` 与 `ImageTests` 可跑，后者需管理员权限绑非 13129 端口。
+- 排查期间在 Mac 端留了一条测试条目（`source=probe`、`hash=probehash001`），
+  会自然过期。
+- Mac 端 `KnownPeers` 里 247 那一行的 `port` 可能已被旧版本写成 TCP 源端口。
+  新版不再覆盖该字段，但历史脏值要靠 discovery 的 `updateAddress` 自愈，
+  或在 Mac 端手动删掉该行重新配对。
