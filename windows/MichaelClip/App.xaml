@@ -123,18 +123,25 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Outline}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="8,6" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
+                        <!-- Do NOT bind Padding here: TextBox already applies its
+                             Padding to the internal text view as a margin.
+                             Binding it on the Border too doubles the inset, and
+                             with a fixed Height that pushes the baseline out of
+                             the viewport, clipping the bottom of the glyphs. -->
                         <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                CornerRadius="6">
                             <!-- WPF locates the editable text area by this
                                  name. Without PART_ContentHost the TextBox
                                  renders its text but the caret never lands and
                                  typed input does nothing. -->
                             <ScrollViewer x:Name="PART_ContentHost"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           VerticalScrollBarVisibility="Hidden"
                                           Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden" />

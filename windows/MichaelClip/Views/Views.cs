@@ -391,7 +391,7 @@ internal static class Views
 
         var diagInput = new TextBox
         {
-            Height = 32,
+            Height = 36,
             VerticalContentAlignment = VerticalAlignment.Center,
             FontFamily = new FontFamily("Consolas, Cascadia Mono"),
             Margin = new Thickness(0, 0, 8, 0),
@@ -421,7 +421,7 @@ internal static class Views
         var diagBtn = new Button
         {
             Content = L10n.Diagnose,
-            Height = 32,
+            Height = 36,
             Padding = new Thickness(14, 0, 14, 0)
         };
         Grid.SetColumn(diagInputHost, 0);
