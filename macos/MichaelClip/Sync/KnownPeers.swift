@@ -74,10 +74,14 @@ enum KnownPeers {
         if list[idx].deviceId != appInstanceId {
             list[idx].deviceId = appInstanceId
         }
-        // The push also proves where the peer is now.
-        if list[idx].host != host || list[idx].port != port {
+        // The push proves where the peer is now, but only the host: the port
+        // on an inbound request is the client's ephemeral source port, not the
+        // peer's listening port. Overwriting the stored service port with it
+        // left the row pointing at a port nothing listens on, so later
+        // callbacks to that peer could never connect. The real port is
+        // refreshed by discovery instead.
+        if list[idx].host != host {
             list[idx].host = host
-            list[idx].port = port
         }
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
@@ -99,6 +103,24 @@ enum KnownPeers {
             UserDefaults.standard.set(data, forKey: key)
         }
         NSLog("MichaelClip: peer \(deviceId) moved to \(host):\(port)")
+    }
+
+    /// The address a peer serves its sync API on, looked up by the app
+    /// instance id a push carries.
+    ///
+    /// The port that comes with an inbound request is the client's ephemeral
+    /// TCP source port, never the peer's listening port, so it cannot be
+    /// used to reach back. The stored row keeps the real service port that
+    /// discovery reported, and the app instance id identifies the row
+    /// unambiguously.
+    static func serviceAddress(forAppInstanceId appInstanceId: String)
+        -> (host: String, port: Int)? {
+        guard !appInstanceId.isEmpty else { return nil }
+        guard let peer = all.first(where: {
+            $0.appInstanceId == appInstanceId || $0.deviceId == appInstanceId
+        }) else { return nil }
+        guard !peer.host.isEmpty, peer.port > 0 else { return nil }
+        return (peer.host, peer.port)
     }
 
     static func forget(deviceId: String) {

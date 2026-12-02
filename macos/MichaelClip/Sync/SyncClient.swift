@@ -23,8 +23,16 @@ struct SyncClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // The token this peer handed out when we paired with it; its server
         // rejects pushes that do not carry it.
-        if let token = KnownPeers.all.first(where: { $0.host == host && $0.port == port })?.peerToken,
-           !token.isEmpty {
+        // Look the token up by identity first: the host/port pair may not
+        // match the stored row exactly (a peer that moved, or a row whose
+        // address was refreshed after the token was issued).
+        let token = KnownPeers.all.first(where: {
+            $0.host == host && $0.port == port
+        })?.peerToken
+        ?? KnownPeers.all.first(where: {
+            $0.host == host && $0.peerToken?.isEmpty == false
+        })?.peerToken
+        if let token, !token.isEmpty {
             request.setValue(token, forHTTPHeaderField: "X-MC-Token")
         }
         // Identifies the device that produced the paste, so the receiver can

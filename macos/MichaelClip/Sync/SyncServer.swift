@@ -659,26 +659,39 @@ final class PasteInbox: ObservableObject {
         received.insert(data, at: 0)
         // The pasteboard list is what the user sees, so a push lands there too.
         PasteStore.shared.add(data)
-        if ConfigStore.shared.config.enableClipboardRelay {
-            PasteboardService.shared.writeToClipboard(item)
-        }
         // If this remote item references a file/image that does not exist locally yet,
         // pull it from the origin peer in the background and save it to disk.
-        if let firstRel = rels?.first, let bp = basePath,
-           let localURL = item.firstFileURL,
-           !FileManager.default.fileExists(atPath: localURL.path),
-           !originHost.isEmpty {
-            let peerPort = originPort > 0 ? originPort : 13129
-            Task { @MainActor in
-                if let pulled = try? await SyncClient.pullFile(relativePath: firstRel, basePath: bp, host: originHost, port: peerPort) {
-                    try? FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try? pulled.data.write(to: localURL, options: .atomic)
-                    PasteStore.shared.reload()
-                    if ConfigStore.shared.config.enableClipboardRelay {
-                        PasteboardService.shared.writeToClipboard(item)
+        let pendingFile: (rel: String, base: String, url: URL)? = {
+            guard let firstRel = rels?.first, let bp = basePath,
+                  let localURL = item.firstFileURL,
+                  !FileManager.default.fileExists(atPath: localURL.path)
+            else { return nil }
+            return (firstRel, bp, localURL)
+        }()
+        if let pendingFile {
+            // Reach the sender on its real service port. The port that came
+            // with the push is the client's ephemeral source port, so it
+            // cannot be used to connect back; the peer's stored row holds
+            // the port discovery reported.
+            if let address = KnownPeers.serviceAddress(forAppInstanceId: originId)
+                ?? KnownPeers.serviceAddress(forAppInstanceId: item.appInstanceId) {
+                let peerPort = address.port > 0 ? address.port : 13129
+                Task { @MainActor in
+                    if let pulled = try? await SyncClient.pullFile(relativePath: pendingFile.rel, basePath: pendingFile.base, host: address.host, port: peerPort) {
+                        try? FileManager.default.createDirectory(at: pendingFile.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try? pulled.data.write(to: pendingFile.url, options: .atomic)
+                        PasteStore.shared.reload()
+                        if ConfigStore.shared.config.enableClipboardRelay {
+                            PasteboardService.shared.writeToClipboard(item)
+                        }
                     }
                 }
             }
+        } else if ConfigStore.shared.config.enableClipboardRelay {
+            // Writing a file-backed item whose bytes are not on disk yet would
+            // clear the pasteboard and write nothing, because the image is
+            // read from disk. That case is handled above, after the pull.
+            PasteboardService.shared.writeToClipboard(item)
         }
         // Fan out to every other paired device, single hop: the origin is
         // excluded so the item never loops, and `remote` tagging keeps a
