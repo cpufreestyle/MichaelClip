@@ -124,19 +124,19 @@ enum L10n {
     static var settingsSupportDesc: String { tr("Tip jar, stays local", "打赏，仅存本机") }
     static var supportTitle: String { tr("Support MichaelClip", "支持 MichaelClip") }
     static var supportBody: String {
-        tr("MichaelClip is built and maintained by one person. If it saves you time, a tip is appreciated.",
+        tr("MichaelClip is built and maintained by one person. If it saves you time, a tip is welcome.",
            "MichaelClip 由一个人独立开发和维护。如果它帮你省下了时间，欢迎请我喝杯咖啡。")
     }
-    static var supportChooseImage: String { tr("Choose QR Code…", "选择收款码图片…") }
+    static var supportChooseImage: String { tr("Choose QR Code…", "选择收款码…") }
     static var supportReplaceImage: String { tr("Replace…", "更换收款码…") }
     static var supportHint: String {
-        tr("A static image kept on this Mac. Nothing is uploaded and no payment SDK is bundled.",
-           "静态图片，只保存在这台 Mac 上。不上传任何内容，也没有接入支付 SDK。")
+        tr("A static image stored only on this machine. Nothing is uploaded, and no payment SDK is included.",
+           "这张图只保存在本机，不会上传，也没有接入任何支付 SDK。")
     }
     static var supportMissingTitle: String { tr("No QR code yet", "还没有收款码") }
     static var supportMissingBody: String {
-        tr("Pick a PNG or JPEG of your own Alipay receive-code.",
-           "选一张你自己的支付宝收款码图片（PNG 或 JPEG）。")
+        tr("Choose a PNG or JPEG of your own Alipay receive-code.",
+           "选一张你自己的支付宝收款码，支持 PNG 或 JPEG。")
     }
     static var supportImportFailed: String { tr("Could not read that image", "这张图片读不出来") }
     static var theme: String { tr("Theme", "主题") }
