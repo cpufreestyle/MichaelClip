@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 31 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 32 节）
 
 ## 1. 项目是什么
 
@@ -2006,3 +2006,23 @@ adb logcat -d | grep -A 20 'FATAL EXCEPTION'
 
 堆栈里第一行 `Caused by:` 就是真根因；若没有堆栈而系统设置了
 「开发者选项 → 崩溃日志」，从 `bugreport` 里取。
+
+---
+
+## 32. 2026-12-02 收款码原图已填入（第 17 节遗留项关闭）
+
+用户提供了支付宝收款码原图（PNG，1080×1619，479408 字节）。直接写入
+运行中 App 的沙盒数据目录，**未重编译、未改动代码**：
+
+```
+~/Library/Containers/com.michaelqiu.clip/Data/Library/Application\ Support/MichaelClip/alipay-qr.png
+```
+
+「设置 → 支持作者」立刻显示白底 200×200 收款码，按钮自动变为
+「更换收款码…」，与 §17 设计的空态/有图两种状态一致。
+
+**注意**：这份图只在本机 runtime 数据目录。若要做成默认图（换机器、重装都在），
+需要在 `Assets.xcassets` 里加一张同名资源并改 `SupportDetail` 的加载优先级;
+本机 runtime 路径优先级更高，所以即使以后加进 bundle 也不影响现在这张。
+
+第 17 节的「仍缺用户本人收款码原图」遗留项，**就此关闭**。
