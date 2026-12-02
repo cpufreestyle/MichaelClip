@@ -187,8 +187,26 @@ public static class NetDiagnostics
         Line("");
         if (mc != null)
         {
-            Line($"结论：找到 MichaelClip，端口 {mc.Port}。设备列表里没出现说明发现机制没走到，"
-               + "点刷新或直接把该地址加入已配对设备。");
+            // The old wording said "if it is not in the device list, discovery
+            // did not work", which confused people whose device was already
+            // listed: the diagnosis has no idea what the UI currently shows.
+            // Look at the same sources the device list uses instead.
+            var discovered = MdnsBrowser.Shared.Devices.Any(d =>
+                d.ResolvedHost == host || d.ResolvedPort > 0 &&
+                d.Endpoint.EndpointInfo.HostInfoList.Any(h => h.HostAddress == host));
+            var paired = KnownPeers.All.Any(p => p.Host == host);
+            if (discovered || paired)
+            {
+                var where = discovered && paired ? "已发现列表和已配对设备"
+                    : discovered ? "已发现列表" : "已配对设备";
+                Line($"结论：找到 MichaelClip，端口 {mc.Port}，该地址已在{where}中。"
+                   + "直接点「配对」或「发送剪贴板」即可。");
+            }
+            else
+            {
+                Line($"结论：找到 MichaelClip，端口 {mc.Port}，但它还没出现在设备列表里。"
+                   + "点刷新重试；若仍不出现，可在配对框输入本机配对码完成配对后直接推送。");
+            }
         }
         else if (otherOnly > 0)
         {
