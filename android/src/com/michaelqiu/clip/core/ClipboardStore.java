@@ -89,8 +89,9 @@ public final class ClipboardStore {
             String fileName = java.util.UUID.randomUUID().toString().toUpperCase() + ".png";
             String relative = instance + "/" + day + "/" + id + "/" + fileName;
 
-            java.io.File dir = new java.io.File(
-                    new java.io.File(AppPaths.images(), instance + "/" + day + "/" + id), "");
+            java.io.File images = AppPaths.images();
+            if (images == null) return null;
+            java.io.File dir = new java.io.File(images, instance + "/" + day + "/" + id);
             if (!dir.exists() && !dir.mkdirs()) return null;
             java.io.File out = new java.io.File(dir, fileName);
             java.io.FileOutputStream fos = new java.io.FileOutputStream(out);

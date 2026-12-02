@@ -20,25 +20,36 @@ public final class PeerTokens {
     private PeerTokens() {}
 
     private static SharedPreferences prefs(Context c) {
-        return c.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (c == null) return null;
+        try {
+            return c.getApplicationContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Issues (or re-issues) the token a peer id must present. */
     public static synchronized String issue(Context c, String peerId) {
         if (peerId == null || peerId.isEmpty()) return "";
+        SharedPreferences p = prefs(c);
+        if (p == null) return "";
         String token = UUID.randomUUID().toString().replace("-", "");
-        prefs(c).edit().putString(peerId, token).apply();
+        p.edit().putString(peerId, token).apply();
         android.util.Log.i("PeerTokens", "issued sync token to " + peerId);
         return token;
     }
 
     public static synchronized void revoke(Context c, String peerId) {
-        prefs(c).edit().remove(peerId).apply();
+        SharedPreferences p = prefs(c);
+        if (p == null) return;
+        p.edit().remove(peerId).apply();
     }
 
     public static synchronized boolean isValid(Context c, String peerId, String token) {
-        String expected = prefs(c).getString(peerId, null);
+        SharedPreferences p = prefs(c);
+        if (p == null) return false;
+        String expected = p.getString(peerId, null);
         if (expected == null || expected.isEmpty() || token == null) return false;
         if (token.length() != expected.length()) return false;
         int diff = 0;

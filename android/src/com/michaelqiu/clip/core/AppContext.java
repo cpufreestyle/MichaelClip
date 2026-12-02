@@ -3,17 +3,27 @@ package com.michaelqiu.clip.core;
 import android.app.Application;
 import android.content.Context;
 
-/** Process-wide context holder. */
+/**
+ * Process-wide context holder.
+ *
+ * get() returns null before onCreate runs. That happens for real: the
+ * foreground service or a broadcast can reach core code in a fresh process
+ * ahead of the Application callback. Callers therefore have to treat the
+ * result as nullable; handing back an unattached Application instead made
+ * getSharedPreferences throw NullPointerException from its internal
+ * mBase field, which killed the app on launch.
+ */
 public final class AppContext extends Application {
-    private static Context ctx;
+    private static volatile AppContext instance;
 
     @Override
     public void onCreate() {
         super.onCreate();
-        ctx = getApplicationContext();
+        instance = this;
     }
 
+    /** The application context, or null before onCreate has run. */
     public static Context get() {
-        return ctx;
+        return instance;
     }
 }

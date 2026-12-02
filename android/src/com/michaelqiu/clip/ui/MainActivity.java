@@ -364,12 +364,16 @@ public final class MainActivity extends Activity {
 
             android.widget.ImageView thumb = null;
             if (d.item != null && d.item.isImage() && d.item.relativePath != null) {
-                java.io.File f = new java.io.File(
-                        com.michaelqiu.clip.core.AppPaths.images(), d.item.relativePath);
-                if (f.exists()) {
-                    thumb = new android.widget.ImageView(act);
-                    thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                    thumb.setImageBitmap(android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath()));
+                java.io.File images = com.michaelqiu.clip.core.AppPaths.images();
+                java.io.File f = images == null ? null
+                        : new java.io.File(images, d.item.relativePath);
+                if (f != null && f.exists()) {
+                    android.graphics.Bitmap bmp = com.michaelqiu.clip.core.Thumbnails.decode(f, box);
+                    if (bmp != null) {
+                        thumb = new android.widget.ImageView(act);
+                        thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                        thumb.setImageBitmap(bmp);
+                    }
                 }
             }
 
@@ -378,7 +382,8 @@ public final class MainActivity extends Activity {
             } else {
                 TextView icon = new TextView(act);
                 icon.setGravity(Gravity.CENTER);
-                icon.setText(act.getString(PasteType.resId(d.pasteType)).substring(0, 1));
+                String label = act.getString(PasteType.resId(d.pasteType));
+                icon.setText(label.isEmpty() ? "?" : label.substring(0, 1));
                 icon.setTextColor(act.getResources().getColor(PasteType.iconFg(d.pasteType)));
                 icon.setBackgroundColor(act.getResources().getColor(PasteType.iconBg(d.pasteType)));
                 row.addView(icon, iconLp);

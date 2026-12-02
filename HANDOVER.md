@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 28、29 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 31 节）
 
 ## 1. 项目是什么
 
@@ -1934,3 +1934,75 @@ Mac → Android 的图片同步。设备：SM-S9380（Android 17，USB R5CY249VM
 - 配对失败提示已由 Windows 端提交 `929cb7a` 改为内联提示，不再弹原始 JSON。
 - USB 连接在验证末尾断开（已知 Samsung 掉线问题），最终 APK 已构建成功、
   自检通过；最后一次干净安装因掉线未重做。
+
+---
+
+## 31. 2026-12-02 Android「屡次停止运行」排查与修复
+
+用户报 Android 版反复崩溃（"keeps stopping"）。ADB 掉线拿不到崩溃堆栈，
+只能静态审计，找到并修掉 4 个确定崩溃点。所有修复均通过 `build.sh` 编译。
+
+### 31.1 已修（按可能性排序）
+
+**1. 列表缩略图全尺寸解码 → 主线程 OOM（最可能）**
+
+`MainActivity` 和键盘服务的列表图标用 `BitmapFactory.decodeFile()` 直接解码。
+桌面推来的照片可以是 6000×4000（ARGB_8888 约 96 MB），列表滚动时在主线程
+反复解码 → `OutOfMemoryError` → "keeps stopping"。
+
+修复：新增 `Thumbnails.decode(file, sizePx)` —— `inJustDecodeBounds` 先量
+尺寸、`inSampleSize` 按 32dp 目标降采样、`RGB_565` 再省一半内存，
+`OutOfMemoryError`/异常一律返回 null（图标降级为字母），绝不拖垮 UI。
+两处调用点均已切换。
+
+**2. `PasteStore.encode/decode` 不持久化文件字段 → 重启后空标签越界**
+
+encode 只存 text/url/html/color，decode 也不读 `relativePath`/`basePath`。
+重启后图片条目变成「IMAGE 类型但无路径」，列表用
+`getString(...).substring(0, 1)` 取图标首字母，标签为空时抛
+`StringIndexOutOfBoundsException` —— 启动即崩、每次必崩。
+
+修复：encode/decode 补齐 4 个文件字段；两处 substring 加空串保护
+（空标签显示 "?"）。
+
+**3. `AppContext.get()` 在 onCreate 之前返回未 attach 的 Application**
+
+`get()` 曾在实例未就绪时 `new AppContext()` 返回 —— 没有经过系统
+`attach()`，任何 `getSharedPreferences()` 都会因内部 `mBase == null` 抛 NPE，
+启动即崩。
+
+修复：`get()` 如实返回 null（onCreate 前就是 null），所有核心类
+（`DeviceIdentity`、`KnownPeers`、`PeerTokens`、`PasteStore`、`AppPaths`）
+显式判空并给出内存兜底（identity 用进程内 UUID，存储不可用时返回空列表 /
+跳过写盘），而不是 NPE。
+
+**4. `AppPaths` 各 accessor 未判空**
+
+`userData()`/`images()` 等在无 Context 时返回 null，调用方
+（`SyncServer` 两处、`ClipboardStore`、`MainActivity`、键盘服务）全部补上
+null 分支：拉取字节跳过并记日志、`/pull/file` 回 404、捕获图片跳过、
+缩略图跳过。
+
+### 31.2 顺带确认
+
+- `SyncServer.start()` 有端口占用回退与静默失败路径，不是崩溃源。
+- `PasteRelay.forward` 在独立线程推送、异常被吞，不是崩溃源。
+
+### 31.3 验证与限制
+
+- `android/build.sh` 编译通过（每轮修复后均重新构建）。
+- USB 连接在排查期间断开（已知 Samsung 掉线问题），**修复未能在真机上
+  复现验证**。下次连接后装 `android/build/michaelclip.apk`，若再崩，
+  第一时间抓 `adb logcat -d | grep -A 15 'FATAL EXCEPTION'`。
+
+### 31.4 拿堆栈的正确姿势（设备恢复后）
+
+```bash
+adb install -r android/build/michaelclip.apk
+adb logcat -c
+# 复现崩溃后：
+adb logcat -d | grep -A 20 'FATAL EXCEPTION'
+```
+
+堆栈里第一行 `Caused by:` 就是真根因；若没有堆栈而系统设置了
+「开发者选项 → 崩溃日志」，从 `bugreport` 里取。

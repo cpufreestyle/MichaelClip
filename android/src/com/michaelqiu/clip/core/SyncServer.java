@@ -243,6 +243,10 @@ public final class SyncServer {
                         return;
                     }
                     java.io.File root = AppPaths.userData();
+                    if (root == null) {
+                        Log.w(TAG, "no storage yet, cannot save " + item.relativePath);
+                        return;
+                    }
                     java.io.File target = new java.io.File(root,
                             FilePaths.joinRelative(item.basePath, item.relativePath));
                     java.io.File parent = target.getParentFile();
@@ -444,6 +448,7 @@ public final class SyncServer {
                 String base = o.optString("basePath", "");
                 rel = FilePaths.joinRelative(base, rel);
                 java.io.File root = AppPaths.userData();
+                if (root == null) return HttpResponse.notFound();
                 java.io.File target = new java.io.File(root, rel).getCanonicalFile();
                 if (!FilePaths.isInside(root, target) || !target.exists()) {
                     return HttpResponse.notFound();

@@ -24,9 +24,14 @@ public final class PasteStore {
     private final File file;
 
     private PasteStore(Context c) {
-        this.file = new File(AppPaths.userData(), FILE);
-        AppPaths.ensureAllExist();
-        load();
+        // AppPaths.userData() walks AppContext; before Application.onCreate
+        // has run there is no usable directory, so keep an empty in-memory
+        // store rather than crashing on startup.
+        this.file = (c != null)
+                ? new File(AppPaths.userData(), FILE)
+                : new File("/dev/null/michaelclip", FILE);
+        if (c != null) AppPaths.ensureAllExist();
+        if (c != null) load();
     }
 
     public static synchronized PasteStore get(Context c) {
@@ -146,6 +151,15 @@ public final class PasteStore {
         if (it.url != null) o.put("url", it.url);
         if (it.html != null) o.put("html", it.html);
         if (it.color != null) o.put("color", it.color);
+        // The file reference has to survive a restart. Without it a stored
+        // image comes back as an IMAGE-typed row with no path, and the list
+        // tries to build an icon from an empty label.
+        if (it.relativePath != null) {
+            o.put("relativePath", it.relativePath);
+            o.put("basePath", it.basePath);
+            o.put("identifiers", it.identifiers);
+            o.put("count", it.count);
+        }
         return o;
     }
 
@@ -157,6 +171,10 @@ public final class PasteStore {
             item.url = o.optString("url", null);
             item.html = o.optString("html", null);
             item.color = o.optString("color", null);
+            item.relativePath = o.optString("relativePath", null);
+            item.basePath = o.optString("basePath", null);
+            item.identifiers = o.optString("identifiers", null);
+            item.count = o.optInt("count", 0);
             PasteData d = new PasteData(o.optLong("id", 0), item,
                     o.optInt("pasteType", 0));
             d.appInstanceId = o.optString("appInstanceId", "");

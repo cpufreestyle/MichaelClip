@@ -631,8 +631,9 @@ public class ClipboardKeyboardService extends InputMethodService {
         if (d == null || d.item == null) return;
         int type = d.pasteType;
         if (type == PasteType.IMAGE || type == PasteType.FILE) {
-            File f = d.item.relativePath == null ? null
-                    : new File(AppPaths.images(), d.item.relativePath);
+            File images = AppPaths.images();
+            File f = (d.item.relativePath == null || images == null) ? null
+                    : new File(images, d.item.relativePath);
             if (f == null || !f.exists()) {
                 toast(R.string.nothing_to_send);
                 return;
@@ -704,12 +705,16 @@ public class ClipboardKeyboardService extends InputMethodService {
 
             android.widget.ImageView thumb = null;
             if (d.item != null && d.item.isImage() && d.item.relativePath != null) {
-                java.io.File f = new java.io.File(AppPaths.images(), d.item.relativePath);
-                if (f.exists()) {
-                    thumb = new android.widget.ImageView(ClipboardKeyboardService.this);
-                    thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                    thumb.setImageBitmap(
-                            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath()));
+                java.io.File images = AppPaths.images();
+                java.io.File f = images == null ? null
+                        : new java.io.File(images, d.item.relativePath);
+                if (f != null && f.exists()) {
+                    android.graphics.Bitmap bmp = com.michaelqiu.clip.core.Thumbnails.decode(f, box);
+                    if (bmp != null) {
+                        thumb = new android.widget.ImageView(ClipboardKeyboardService.this);
+                        thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                        thumb.setImageBitmap(bmp);
+                    }
                 }
             }
             if (thumb != null) {

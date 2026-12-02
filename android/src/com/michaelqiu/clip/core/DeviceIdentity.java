@@ -13,16 +13,32 @@ public final class DeviceIdentity {
     private static final String KEY_INSTANCE = "appInstanceId";
     private static final String KEY_DEVICE = "deviceId";
 
+    private static volatile String fallbackInstance;
+    private static volatile String fallbackDevice;
+
     private DeviceIdentity() {}
 
     private static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (c == null) return null;
+        try {
+            return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Upper-cased UUID, matching DesktopDeviceUtils.createAppInstanceId(). */
     public static String appInstanceId() {
-        Context c = AppContext.get();
-        SharedPreferences p = prefs(c);
+        SharedPreferences p = prefs(AppContext.get());
+        if (p == null) {
+            // No storage yet. Hand back a stable-for-this-process id rather
+            // than throwing: identity is used on every outgoing request, and
+            // an NPE here killed the app during startup.
+            if (fallbackInstance == null) {
+                fallbackInstance = UUID.randomUUID().toString().toUpperCase();
+            }
+            return fallbackInstance;
+        }
         String v = p.getString(KEY_INSTANCE, null);
         if (v == null) {
             v = UUID.randomUUID().toString().toUpperCase();
@@ -32,8 +48,13 @@ public final class DeviceIdentity {
     }
 
     public static String deviceId() {
-        Context c = AppContext.get();
-        SharedPreferences p = prefs(c);
+        SharedPreferences p = prefs(AppContext.get());
+        if (p == null) {
+            if (fallbackDevice == null) {
+                fallbackDevice = UUID.randomUUID().toString();
+            }
+            return fallbackDevice;
+        }
         String v = p.getString(KEY_DEVICE, null);
         if (v == null) {
             v = UUID.randomUUID().toString();

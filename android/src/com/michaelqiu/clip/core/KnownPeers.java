@@ -20,14 +20,21 @@ public final class KnownPeers {
     private KnownPeers() {}
 
     private static SharedPreferences prefs(Context c) {
-        return c.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (c == null) return null;
+        try {
+            return c.getApplicationContext()
+                    .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Most recently paired first. */
     public static java.util.List<Peer> all(Context c) {
         java.util.List<Peer> out = new java.util.ArrayList<Peer>();
-        String raw = prefs(c).getString(KEY, "[]");
+        SharedPreferences p = prefs(c);
+        if (p == null) return out;
+        String raw = p.getString(KEY, "[]");
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
