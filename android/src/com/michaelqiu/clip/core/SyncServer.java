@@ -212,6 +212,57 @@ public final class SyncServer {
      * device's screen, then records the peer as trusted so /sync/paste will
      * accept its uploads.
      */
+    /**
+     * Pulls the bytes of a file-backed item from the peer that sent it and
+     * stores them under the same layout the other platforms use:
+     * <userData>/<basePath>/<relativePath>.
+     *
+     * Runs on its own thread so the request that carried the item is not
+     * held up by the transfer.
+     */
+    private void fetchFileInBackground(PasteItem item, PasteData data, String originHost) {
+        final String appInstanceId = data.appInstanceId;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Peer peer = KnownPeers.serviceAddress(
+                            AppContext.get(), appInstanceId);
+                    if (peer == null) {
+                        // Fall back to the address the request came from; the
+                        // port is ours, not the peer's, so only the host is
+                        // useful here.
+                        Log.w(TAG, "no known service address for " + appInstanceId);
+                        return;
+                    }
+                    byte[] bytes = SyncClient.pullFile(peer.host, peer.port,
+                            item.relativePath, item.basePath);
+                    if (bytes == null) {
+                        Log.w(TAG, "could not pull " + item.relativePath
+                                + " from " + peer.host + ":" + peer.port);
+                        return;
+                    }
+                    java.io.File root = AppPaths.userData();
+                    java.io.File target = new java.io.File(root,
+                            FilePaths.joinRelative(item.basePath, item.relativePath));
+                    java.io.File parent = target.getParentFile();
+                    if (parent != null) parent.mkdirs();
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(target);
+                    fos.write(bytes);
+                    fos.close();
+                    Log.i(TAG, "pulled " + bytes.length + " bytes to " + target.getPath());
+                    // The entry is already in the list; the bytes only now
+                    // exist on disk, and the UI re-reads the store on its own
+                    // poll, so the preview appears on the next tick.
+                } catch (Exception e) {
+                    Log.w(TAG, "fetch file failed", e);
+                }
+            }
+        }, "pull-file");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private HttpResponse handleTrust(String body, String clientAppInstanceId,
                                      String originHost) {
         try {
@@ -298,6 +349,26 @@ public final class SyncServer {
                 item.url = o.optString("url", null);
                 item.html = o.optString("html", null);
                 item.color = o.optString("color", null);
+                // The file reference travels with the item. Without these the
+                // entry arrives as an empty text item: the picture has no
+                // address, the bytes are never fetched, and nothing lands in
+                // the list. The peer may send the path either at the top
+                // level or nested in pasteData.
+                JSONObject nested = o.optJSONObject("pasteData");
+                org.json.JSONArray rels = o.optJSONArray("relativePathList");
+                if (rels == null && nested != null) rels = nested.optJSONArray("relativePathList");
+                if (rels != null && rels.length() > 0) {
+                    item.relativePath = rels.optString(0, null);
+                }
+                item.basePath = o.optString("basePath", null);
+                if ((item.basePath == null || item.basePath.isEmpty()) && nested != null) {
+                    item.basePath = nested.optString("basePath", null);
+                }
+                item.identifiers = o.optString("identifiers", null);
+                if ((item.identifiers == null || item.identifiers.isEmpty()) && nested != null) {
+                    item.identifiers = nested.optString("identifiers", null);
+                }
+                item.count = o.optInt("count", item.relativePath == null ? 0 : 1);
                 PasteData d = new PasteData(
                         o.optLong("id", System.currentTimeMillis()), item, item.type());
                 d.appInstanceId = o.optString("appInstanceId", "");
@@ -322,6 +393,13 @@ public final class SyncServer {
                 // somewhere else on the phone still gives the old contents.
                 if (ClipboardStore.clipboardText(item) != null) {
                     ClipboardStore.get(AppContext.get()).write(d);
+                }
+                // A file-backed item only becomes usable once the bytes are
+                // here, so fetch them from the peer that produced them. The
+                // peer's real service port comes from the stored row: the
+                // port on the wire is the sender's ephemeral source port.
+                if (item.relativePath != null && !item.relativePath.isEmpty()) {
+                    fetchFileInBackground(item, d, originHost);
                 }
                 PasteRelay.get().forward(AppContext.get(), d, originId);
             } catch (Exception ignored) {}
@@ -361,16 +439,13 @@ public final class SyncServer {
                 if (rel.isEmpty()) return HttpResponse.badRequest("missing relativePath");
                 // The sender may address bytes either as "<base>/<rel>" or
                 // with the base passed separately (image items reference
-                // paths under images/). Mirror the macOS and Windows servers:
-                // when base is given and rel does not already carry it,
-                // prepend it.
+                // paths under images/). FilePaths holds the join rule so the
+                // macOS, Windows and Android servers resolve the same path.
                 String base = o.optString("basePath", "");
-                if (!base.isEmpty() && !rel.startsWith(base + "/")) {
-                    rel = base + "/" + rel;
-                }
+                rel = FilePaths.joinRelative(base, rel);
                 java.io.File root = AppPaths.userData();
                 java.io.File target = new java.io.File(root, rel).getCanonicalFile();
-                if (!target.getPath().startsWith(root.getCanonicalPath()) || !target.exists()) {
+                if (!FilePaths.isInside(root, target) || !target.exists()) {
                     return HttpResponse.notFound();
                 }
                 byte[] bytes = new byte[(int) target.length()];

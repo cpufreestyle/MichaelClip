@@ -16,31 +16,6 @@ public final class KnownPeers {
     private static final String PREFS = "michaelclip.knownpeers";
     private static final String KEY = "peers";
 
-    public static final class Peer {
-        public final String deviceId;
-        public final String host;
-        public final int port;
-        /** The peer's app instance id, used to exclude the origin on relay. */
-        public final String appInstanceId;
-        /** Token the peer issued us when we paired; empty for legacy rows. */
-        public final String peerToken;
-
-        Peer(String deviceId, String host, int port) {
-            this(deviceId, host, port, "", "");
-        }
-
-        Peer(String deviceId, String host, int port, String appInstanceId) {
-            this(deviceId, host, port, appInstanceId, "");
-        }
-
-        Peer(String deviceId, String host, int port, String appInstanceId, String peerToken) {
-            this.deviceId = deviceId;
-            this.host = host;
-            this.port = port;
-            this.appInstanceId = appInstanceId == null ? "" : appInstanceId;
-            this.peerToken = peerToken == null ? "" : peerToken;
-        }
-    }
 
     private KnownPeers() {}
 
@@ -77,30 +52,9 @@ public final class KnownPeers {
 
     public static void record(Context c, String deviceId, String host, int port,
                               String appInstanceId, String peerToken) {
-        java.util.List<Peer> keep = new java.util.ArrayList<Peer>();
-        for (Peer p : all(c)) {
-            if (!p.deviceId.equals(deviceId)) keep.add(p);
-        }
-        JSONArray arr = new JSONArray();
-        try {
-            JSONObject first = new JSONObject();
-            first.put("deviceId", deviceId);
-            first.put("host", host);
-            first.put("port", port);
-            if (appInstanceId != null && !appInstanceId.isEmpty()) {
-                first.put("appInstanceId", appInstanceId);
-            }
-            if (peerToken != null && !peerToken.isEmpty()) first.put("peerToken", peerToken);
-            arr.put(first);
-            for (Peer p : keep) {
-                JSONObject o = new JSONObject();
-                o.put("deviceId", p.deviceId);
-                o.put("host", p.host);
-                o.put("port", p.port);
-                arr.put(o);
-            }
-        } catch (Exception ignored) {}
-        prefs(c).edit().putString(KEY, arr.toString()).apply();
+        java.util.List<Peer> merged =
+                Peer.merge(all(c), deviceId, host, port, appInstanceId, peerToken);
+        save(c, merged);
     }
 
     /** The token a peer gave us, for requests to host:port. Null when unknown. */
@@ -108,6 +62,28 @@ public final class KnownPeers {
         for (Peer p : all(c)) {
             if (p.host.equals(host) && p.port == port && !p.peerToken.isEmpty()) {
                 return p.peerToken;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The address of a peer we have already seen, looked up by its app
+     * instance id.
+     *
+     * The port that arrives with an inbound request is the sender's
+     * ephemeral source port, never the port it listens on, so it cannot be
+     * used to connect back. The stored row keeps the real service port that
+     * discovery reported, and the app instance id identifies the row
+     * unambiguously. Mirrors serviceAddress(forAppInstanceId:) on the
+     * macOS side.
+     */
+    public static Peer serviceAddress(Context c, String appInstanceId) {
+        if (appInstanceId == null || appInstanceId.isEmpty()) return null;
+        for (Peer p : all(c)) {
+            if (appInstanceId.equals(p.appInstanceId) || appInstanceId.equals(p.deviceId)) {
+                if (p.host == null || p.host.isEmpty() || p.port <= 0) return null;
+                return p;
             }
         }
         return null;

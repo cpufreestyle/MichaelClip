@@ -29,6 +29,7 @@ import com.michaelqiu.clip.core.PairingCode;
 import com.michaelqiu.clip.core.PasteData;
 import com.michaelqiu.clip.core.PasteItem;
 import com.michaelqiu.clip.core.KnownPeers;
+import com.michaelqiu.clip.core.Peer;
 import com.michaelqiu.clip.core.SyncClient;
 import com.michaelqiu.clip.core.SyncServer;
 
@@ -290,7 +291,7 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
                 // entry; the remembered address is only a stand-in
                 // for a silent network.
                 if (devices.isEmpty()) {
-                    for (KnownPeers.Peer p : KnownPeers.all(DevicesActivity.this)) {
+                    for (Peer p : KnownPeers.all(DevicesActivity.this)) {
                         devices.add(new BonjourDiscovery.DiscoveredDevice(
                                 p.deviceId, p.host, "Paired", "", "",
                                 p.host, p.port, p.deviceId));

@@ -19,7 +19,7 @@ public final class PasteRelay {
             public void run() {
                 final String origin = (originId == null || originId.isEmpty())
                         ? item.appInstanceId : originId;
-                for (KnownPeers.Peer p : KnownPeers.all(c)) {
+                for (Peer p : KnownPeers.all(c)) {
                     // Peers are keyed by host:port, so compare against the app
                     // instance id recorded at pairing time. A legacy row with
                     // no recorded id falls back to the device id it was keyed by.

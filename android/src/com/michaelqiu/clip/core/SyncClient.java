@@ -5,6 +5,7 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -69,6 +70,15 @@ public final class SyncClient {
             if (it.url != null) o.put("url", it.url);
             if (it.html != null) o.put("html", it.html);
             if (it.color != null) o.put("color", it.color);
+            // The file reference has to travel with the item: without it the
+            // receiver sees a picture with no address and cannot fetch the
+            // bytes, so the image never arrives.
+            if (it.relativePath != null) {
+                o.put("relativePathList", new org.json.JSONArray().put(it.relativePath));
+                o.put("basePath", it.basePath);
+                o.put("identifiers", it.identifiers);
+                o.put("count", it.count);
+            }
 
             byte[] payload = o.toString().getBytes(StandardCharsets.UTF_8);
             URL url = new URL("http://" + host + ":" + port + "/sync/paste");
@@ -105,6 +115,68 @@ public final class SyncClient {
         } catch (Exception e) {
             Log.w(TAG, "push failed", e);
             return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * POST /pull/file. Fetches the bytes of a file-backed item from the peer
+     * that produced it.
+     *
+     * The peer is addressed on its real service port: the port that came with
+     * the push is the sender's ephemeral source port and cannot be used to
+     * connect back.
+     *
+     * Returns the bytes, or null when the peer refuses or does not answer.
+     */
+    public static byte[] pullFile(String host, int port, String relativePath,
+                                  String basePath) {
+        HttpURLConnection conn = null;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("relativePath", relativePath);
+            if (basePath != null && !basePath.isEmpty()) o.put("basePath", basePath);
+
+            byte[] payload = o.toString().getBytes(StandardCharsets.UTF_8);
+            URL url = new URL("http://" + host + ":" + port + "/pull/file");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
+            conn.setRequestProperty("X-MC-Origin", DeviceIdentity.appInstanceId());
+            String token = KnownPeers.tokenFor(AppContext.get(), host, port);
+            if (token != null && !token.isEmpty()) {
+                conn.setRequestProperty("X-MC-Token", token);
+            }
+            conn.setFixedLengthStreamingMode(payload.length);
+
+            OutputStream os = conn.getOutputStream();
+            os.write(payload);
+            os.flush();
+            os.close();
+
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                Log.w(TAG, "pull file from " + host + ":" + port + " -> HTTP " + code);
+                return null;
+            }
+            InputStream is = conn.getInputStream();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = is.read(chunk)) > 0) bos.write(chunk, 0, n);
+            is.close();
+            JSONObject resp = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            String b64 = resp.optString("base64", "");
+            if (b64.isEmpty()) return null;
+            return android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+        } catch (Exception e) {
+            Log.w(TAG, "pull file failed", e);
+            return null;
         } finally {
             if (conn != null) conn.disconnect();
         }

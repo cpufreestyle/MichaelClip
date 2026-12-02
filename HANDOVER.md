@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 29 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 28、29 节）
 
 ## 1. 项目是什么
 
@@ -1838,3 +1838,84 @@ Mac 本机的 plist 里**，不会自动消失。实测读出 6 行，其中 5 �
   没有硬编码的有效密钥）。
 
 公开后仓库仍是单一 `main` 分支，工作区干净。
+## 30. 2026-12-02 Android 端完整编译验证 + 图片同步打通
+
+承接第 27 节（第 28/29 节由另一台机器并行写入）：那次只做到「`build.sh` 过」，本轮做完整验证，并借真机打通
+Mac → Android 的图片同步。设备：SM-S9380（Android 17，USB R5CY249VM4N）。
+
+### 28.1 编译验证（全部通过）
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 离线构建 | `cd android && bash build.sh` | 成功，`android/build/michaelclip.apk` |
+| 全量 lint | `javac --release 17 -Xlint:all`（含 aapt2 生成的 R.java） | 0 error，仅 deprecation 警告 |
+| dex 内容 | `dexdump` / `javap -c` | `basePath` 拼接逻辑确实进了 classes.dex |
+| 签名 | `apksigner verify --print-certs` | CN=Michaelqiu，SHA-256 正常 |
+| 清单 | `aapt2 dump badging` | 2 Activity + 3 Service（含 IME 键盘服务、`method.xml`） |
+
+**一个 diagnostic 陷阱**：不带 R.java 直接 `javac -Xlint:all src/**/*.java` 会报
+`R` 找不到，并级联出 `Toast.makeText(..., int, int)` 二义性错误。那是假错误，
+必须和正式构建一样先让 aapt2 生成 R.java 再编译。
+
+### 28.2 真机发现的两个真 bug
+
+**Bug 1：Android 收包不解析文件字段。**
+
+`/sync/paste` 只解析 hash/size/text/url/html/color，完全不读
+`basePath`/`relativePathList`/`identifiers`。所以 Mac 推来的图片条目在手机上
+变成「IMAGE 类型但没有文件地址」的空条目，列表能看见、字节永远拉不回来，
+第 26.3 节那段 `/pull/file` 拼接修复根本没有机会执行。
+
+修复：`SyncServer` 解析这些字段（兼容顶层和 `pasteData` 嵌套两种形态），
+后台起 `pull-file` 线程按 `appInstanceId` 查已记录的真实服务端口，
+用 `SyncClient.pullFile` 拉回字节，写到 `<userData>/<basePath>/<rel>`。
+
+**Bug 2：配对会悄悄抹掉 token。**
+
+`KnownPeers.record` 有两个缺陷：
+
+- 记录新 peer 时，kept rows 只写 `deviceId`/`host`/`port`，**appInstanceId 和
+  peerToken 全丢** —— 记录一台设备就把其余设备全部取消配对。
+- 对端主动来配对时，`handleTrust` 用空 token 调 `record`，**把本机给对端发的
+  token 覆盖成空** —— 之后本机推送一律 403、拉取文件一律失败。
+
+修复：抽出无 Android 依赖的 `Peer.merge(...)` 作为唯一的合并规则：新 peer
+置顶；调用方没给 id/token 时沿用旧值；kept rows 保留 id/token；重新配对
+则用新值替换。`KnownPeers.record` 直接委托给它。
+
+### 28.3 新增 JVM 自检（测真实代码）
+
+| 自检 | 覆盖 | 结果 |
+| --- | --- | --- |
+| `docs/selftest-pullfile.java` | 实际编译 `FilePaths.java`：base 拼接、不重复、斜杠、路径逃逸 | 10/10 ALL PASS |
+| `docs/selftest-peerlist.java` | 实际编译 `Peer.java`：token 不被空值抹掉、其他行不丢字段、重配对替换、地址迁移 | 12/12 ALL PASS |
+| `docs/selftest-knownpeers.swift` | macOS 端 | 12/12 ALL PASS |
+
+两个自检把被测试的代码抽成**不含 Android 依赖**的独立类（`FilePaths`、
+`Peer`），因此 JVM 直接编译并运行的是**交付的真实代码**，不是副本。
+
+### 28.4 真机端到端图片同步（验证通过）
+
+1. Mac 复制 PNG（937 B / 1391224 B 两张都试过），确认 Mac 端落盘为
+   `basePath=images` + `relativePathList`。
+2. Mac 设备页输入手机配对码（反向配对），手机拿到 Mac 签发的 token。
+3. 手机设备页输入 Mac 配对码（正向配对），Mac 拿到手机签发的 token。
+4. Mac 推送一条图片条目给手机。
+5. **关键顺序**：再次让 Mac 向手机发起 trust（模拟对端主动配对），
+   确认手机的 token 没被抹掉（Bug 2 的回归点）。
+6. 手机后台拉回字节，写到
+   `/data/user/0/com.michaelqiu.clip/images/933C3D13.../2026-12-02/<ts>/<uuid>.png`。
+
+结果：两端文件都是 **1391224 字节**，SHA-256 完全一致
+`f64ab74ee510e72275fc2a64e5e1e7434c5aebbcb0ae0210879f51a8331a9d18`。
+手机列表出现 `com.michaelqiu.clip · 图片 · 1391224 B`，图片同步闭环。
+
+### 28.5 本轮顺带确认的环境事实
+
+- 手机当前 IP 是 **172.16.20.252**（不是交接早期记的 192.168.1.251）。
+- mDNS 里能看到 `SM-S9380`，机型行 `Android · arm64-v8a · 172.16.20.252:13129`。
+- 手机端设备页在已有两台设备时仍显示「未发现设备」空态（UI bug，未修）。
+- 配对码输入框的「配对」按钮是白字浅底，几乎看不清（UI bug，未修）。
+- 配对失败提示已由 Windows 端提交 `929cb7a` 改为内联提示，不再弹原始 JSON。
+- USB 连接在验证末尾断开（已知 Samsung 掉线问题），最终 APK 已构建成功、
+  自检通过；最后一次干净安装因掉线未重做。
