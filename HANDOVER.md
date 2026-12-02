@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 私有远端（见第 28 节）
+最后更新：2026-12-02  |  仓库状态：main 已关联 GitHub 公开仓库（见第 29 节）
 
 ## 1. 项目是什么
 
@@ -962,7 +962,7 @@ AX 按黄色最小化按钮后连续 20 次采样 `AXMinimized=true`，没有弹
 
 - GitHub 仓库：<https://github.com/cpufreestyle/MichaelClip>
 - Git remote：`origin https://github.com/cpufreestyle/MichaelClip.git`
-- 可见性：私有（private），需要 GitHub 登录或 token 才能访问。
+- 可见性：已于 2026-12-02 公开（public），任何人可访问；此前为私有，需 GitHub 登录或 token。
 
 **同步内容**：把第 19 节记录的 33 个已跟踪文件修改和 9 个未跟踪路径合并为一个提交，
 包括 macOS 窗口修复、Android 配对/剪贴板修复、watchOS 中继、Windows 端现有实现、
@@ -1775,3 +1775,29 @@ Mac 本机的 plist 里**，不会自动消失。实测读出 6 行，其中 5 �
 - Windows 本机残留（沙箱策略拦了 `Remove-Item`，只能手动清理）：
   `%TEMP%\michaelclip-old-publish-20261201-221149`（约 145 MB）与
   桌面 `MichaelClip（旧快捷方式）.bak`。
+
+---
+
+## 29. 2026-12-02 仓库公开
+
+`cpufreestyle/MichaelClip` 从 **private** 改为 **public**，任何人可访问：
+
+- 仓库地址：<https://github.com/cpufreestyle/MichaelClip>
+- 描述：`MichaelClip — cross-platform clipboard sync for macOS, iOS, watchOS, Android and Windows`
+- 匿名访问 `https://api.github.com/repos/cpufreestyle/MichaelClip` 验证：
+  `private=false`、`visibility=public`
+
+**公开前的清理**：
+
+- `HANDOVER.md` 第 8.6 节历史 bug 记录里贴过一段真实的 base64 公钥
+  （当时 token key 用错的根因证据），改成文字描述「一段 base64 公钥形式的键」。
+  该 key 属于已修复的旧 bug 的调试痕迹，不是当前有效凭证，但公开后不应
+  保留设备标识。
+
+**无法清除、需知情的暴露面**：
+
+- 提交历史里有 3 个作者邮箱。历史不可重写，公开后任何人可见。
+- 代码、HANDOVER、文档里的所有内容都公开可读（本来就是设计文档，
+  没有硬编码的有效密钥）。
+
+公开后仓库仍是单一 `main` 分支，工作区干净。
