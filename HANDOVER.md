@@ -1,6 +1,6 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-03  |  仓库状态：main 已关联 GitHub 公开仓库（见第 33 节）
+最后更新：2026-12-03  |  仓库状态：main 已关联 GitHub 公开仓库（见第 34 节）
 
 ## 1. 项目是什么
 
@@ -2052,3 +2052,27 @@ adb logcat -d | grep -A 20 'FATAL EXCEPTION'
 - 按钮：`选择收款码图片…` → `选择收款码…`（重复字「图片」去掉，按钮更短）
 
 已构建、部署到 `~/Desktop/MichaelClip.app`，AX 读取界面文案确认生效。
+
+---
+
+## 34. 2026-12-03 桌面旧构建清理
+
+**现象**：Spotlight 搜索「mich」时出现 5 个 `MichaelClip.app`（1 个现用 + 4 个
+历次部署留下的 `.bak-*` 备份），导致用户每次搜索都要分辨哪个才是真的。
+
+**清理**：把 4 个旧备份（`MichaelClip.app.bak-002745`、`003213`、`014105`、
+`101144`）移出桌面，让 Spotlight 只看到唯一一份：
+
+```
+~/Desktop/MichaelClip.app   ← 现用，构建于 2026-12-03，PID 83165
+```
+
+之后 `mdfind kMDItemCFBundleIdentifier == "com.michaelqiu.clip"` 确认只有 1 条。
+
+**同步服务**：清理后确认仍正常（`/sync/syncInfo` 返回 200）。
+
+**已修改**：
+- §33 文案优化（`4631e0b`）：`supportHint` 改「本机」，`supportChooseImage`
+  去掉「图片」，英文侧 `this Mac` → `this machine`，空态说明括号改为逗号分隔。
+- §32（`f257946`）：支付宝收款码已填入 App 数据目录，界面渲染正常。
+- 以上均已推送，`main = origin/main = 4631e0b`，工作区干净。
