@@ -12,6 +12,10 @@ public partial class App : Application
     /// Set by --shot <path>: the main window saves itself as a PNG, then quits.
     public static string? ShotPath { get; private set; }
 
+    /// Set by --scroll-end with --shot: scroll the page to the bottom before
+    /// capturing, so a section far down the page can be checked visually.
+    public static bool ShotScrollEnd { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -84,6 +88,9 @@ public partial class App : Application
         {
             if (e.Args[i] == "--shot") ShotPath = e.Args[i + 1];
         }
+        // A bare flag: parsed separately, because the loop above only looks at
+        // arguments that are followed by a value.
+        ShotScrollEnd = e.Args.Any(a => a == "--scroll-end");
 
         
         // Global shortcuts. Started after the server so a failed hook does not

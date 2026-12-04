@@ -216,6 +216,7 @@ public static class L10n
     public static string ShortcutKeysDesc => T("Global shortcuts", "全局快捷键");
     public static string ShortcutNotSet => T("Not set", "未设置");
     public static string ShortcutRecording => T("Press the new shortcut…", "按下新快捷键…");
+    public static string ShortcutChange => T("Change", "更改");
     public static string ShortcutResetDefault => T("Reset to default", "恢复默认");
     public static string ShortcutResetAll => T("Reset all", "全部恢复默认");
     public static string ShortcutHookError => T(

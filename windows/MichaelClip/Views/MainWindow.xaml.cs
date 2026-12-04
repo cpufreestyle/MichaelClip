@@ -110,8 +110,30 @@ public partial class MainWindow : Window
     /// Renders the window to a PNG. Only reachable via --shot <path>.
     private void CaptureTo(string path)
     {
+        // A page can be taller than the window; --scroll-end jumps to the
+        // bottom so sections like the shortcut list can be checked the same way.
+        if (App.ShotScrollEnd)
+        {
+            var scroller = FindScrollViewer(this);
+            if (scroller != null)
+            {
+                scroller.ScrollToEnd();
+                UpdateLayout();
+            }
+        }
         WindowShot.Save(this, path);
         Application.Current.Shutdown();
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer found) return found;
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            if (FindScrollViewer(VisualTreeHelper.GetChild(root, i)) is { } hit) return hit;
+        }
+        return null;
     }
 
     /// <summary>

@@ -969,10 +969,14 @@ internal static class Views
             });
         }
 
+        // Inside a Card like every other section: a raw StackPanel here was
+        // measured without a usable width, which collapsed the name column.
+        var shortcutCard = Card();
         var shortcutRows = new StackPanel();
         host.ShortcutRowsPanel = shortcutRows;
         RebuildShortcutRows(host, shortcutRows);
-        root.Children.Add(shortcutRows);
+        shortcutCard.Child = shortcutRows;
+        root.Children.Add(shortcutCard);
 
         var resetAll = new Button
         {
@@ -1580,39 +1584,92 @@ internal static class Views
             var keys = Sync.ShortcutKeys.Current.TryGetValue(action, out var k) ? k : new List<KeyboardKey>();
             var display = Sync.ShortcutKeys.Display(keys);
 
-            var row = SettingRow(Sync.ShortcutKeys.Label(action));
-            var panelRight = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new Grid { MinHeight = 44, Margin = new Thickness(0, 2, 0, 2) };
+            // Three explicit columns instead of SettingRow + AddRight: the
+            // binding text must sit in its own column, or it renders flush
+            // against the action name ("隐藏窗口Esc") with no separation.
+            // MinWidth so the name can never be squeezed to ".." when the row
+            // is measured against a small width.
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var name = new TextBlock
+            {
+                Text = Sync.ShortcutKeys.Label(action),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 12, 0),
+                Foreground = (Brush)Application.Current.Resources["OnSurface"]
+            };
+            Grid.SetColumn(name, 0);
+            row.Children.Add(name);
+
+            var panelRight = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
 
             var label = new TextBlock
             {
                 Text = string.IsNullOrEmpty(display) ? L10n.ShortcutNotSet : display,
                 Style = (Style)Application.Current.Resources["Muted"],
                 VerticalAlignment = VerticalAlignment.Center,
-                MinWidth = 90
+                HorizontalAlignment = HorizontalAlignment.Right,
+                TextAlignment = TextAlignment.Right,
+                Width = 88,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap
             };
-            panelRight.Children.Add(label);
+            Grid.SetColumn(label, 1);
+            row.Children.Add(label);
 
-            var record = new Button { Content = L10n.ShortcutRecording, Margin = new Thickness(6, 0, 0, 0) };
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0)
+            };
+            Grid.SetColumn(buttons, 2);
+            row.Children.Add(buttons);
+
+            var record = new Button
+            {
+                Content = L10n.ShortcutChange,
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(4, 0, 0, 0)
+            };
             record.Click += (_, _) => CaptureShortcut(host, action, label, record);
-            panelRight.Children.Add(record);
+            buttons.Children.Add(record);
 
-            var clear = new Button { Content = L10n.ShortcutClear, Margin = new Thickness(6, 0, 0, 0) };
+            var clear = new Button
+            {
+                Content = L10n.ShortcutClear,
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(4, 0, 0, 0)
+            };
             clear.Click += (_, _) =>
             {
                 Sync.ShortcutKeys.Set(action, new List<KeyboardKey>());
                 RebuildShortcutRows(host, panel);
             };
-            panelRight.Children.Add(clear);
+            buttons.Children.Add(clear);
 
-            var reset = new Button { Content = L10n.ShortcutResetDefault, Margin = new Thickness(6, 0, 0, 0) };
+            var reset = new Button
+            {
+                Content = L10n.ShortcutResetDefault,
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(4, 0, 0, 0)
+            };
             reset.Click += (_, _) =>
             {
                 Sync.ShortcutKeys.Reset(action);
                 RebuildShortcutRows(host, panel);
             };
-            panelRight.Children.Add(reset);
+            buttons.Children.Add(reset);
 
-            row.Children.Add(panelRight);
             panel.Children.Add(row);
         }
     }
