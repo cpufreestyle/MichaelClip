@@ -899,4 +899,64 @@ internal static class NativeMethods
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     internal static extern int DwmSetWindowAttribute(
         IntPtr hwnd, int attribute, ref uint value, int size);
+
+    private const int SwRestore = 9;
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    /// Finds the main window of another MichaelClip process and puts it back
+    /// on screen. Used when a second launch finds the show-window event
+    /// missing: the running copy may still be starting up, and the user
+    /// should not be left staring at a window that never appears.
+    internal static void RestoreExistingInstance()
+    {
+        var self = System.Diagnostics.Process.GetCurrentProcess().Id;
+        var found = IntPtr.Zero;
+
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0 || (int)pid == self) return true;
+
+            try
+            {
+                var name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName;
+                if (!string.Equals(name, "MichaelClip", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                return true;
+            }
+
+            if (IsWindowVisible(hwnd))
+            {
+                found = hwnd;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        if (found == IntPtr.Zero) return;
+
+        ShowWindow(found, SwRestore);
+        SetForegroundWindow(found);
+    }
 }

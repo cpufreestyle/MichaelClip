@@ -26,6 +26,11 @@ public static class Log
     public static void Warn(string message) => Write("WARN", message);
     public static void Error(string message) => Write("ERROR", message);
 
+    /// For expected, high-frequency noise that is not actionable: malformed
+    /// packets from unrelated LAN devices, probe retries we choose to ignore.
+    /// Kept in the file for post-hoc diagnosis but no longer floods WARN.
+    public static void Debug(string message) => Write("DEBUG", message);
+
     private static void Write(string level, string message)
     {
         try

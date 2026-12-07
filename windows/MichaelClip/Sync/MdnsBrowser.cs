@@ -265,12 +265,16 @@ public sealed class MdnsBrowser : IDisposable
             }
             catch (Exception ex)
             {
-                Log.Warn($"mDNS TXT decode failed: {ex.Message}");
+                // Unrelated LAN devices advertising non-MichaelClip TXT data.
+                // Expected noise, not actionable here.
+                Log.Debug($"mDNS TXT decode failed: {ex.Message}");
             }
         }
         catch (Exception ex)
         {
-            Log.Warn($"mDNS parse failed: {ex.Message}");
+            // Non-DNS chatter on the multicast socket: same reasoning as the
+            // responder. DEBUG keeps a trail without flooding WARN.
+            Log.Debug($"mDNS parse failed: {ex.Message}");
         }
     }
 

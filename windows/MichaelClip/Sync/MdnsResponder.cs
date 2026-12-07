@@ -169,7 +169,11 @@ public sealed class MdnsResponder : IDisposable
         }
         catch (Exception ex)
         {
-            Log.Warn($"mDNS responder parse failed: {ex.Message}");
+            // The LAN is full of non-mDNS chatter (LLMNR probes, unrelated
+            // devices) that a DNS parser cannot read. That is normal noise, not
+            // a fault in the responder, so keep it at DEBUG to avoid flooding
+            // WARN every few seconds while still leaving a diagnostic trail.
+            Log.Debug($"mDNS responder parse failed: {ex.Message}");
         }
     }
 

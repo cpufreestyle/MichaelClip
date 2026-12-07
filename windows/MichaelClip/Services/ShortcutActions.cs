@@ -78,7 +78,11 @@ public sealed class ShortcutActions
         }
     }
 
-    private void ShowMain()
+    /// Brings the main window back on screen: restores it from the taskbar,
+    /// shows it when it was hidden, and gives it the foreground. Also used
+    /// by the second-instance hand-off, so a second launch brings the
+    /// running copy forward instead of exiting silently.
+    public void ShowMain()
     {
         var window = MainWindow;
         if (window is null) return;

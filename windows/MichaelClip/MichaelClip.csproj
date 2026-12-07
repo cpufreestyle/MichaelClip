@@ -3,6 +3,9 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- The tray icon uses WinForms' NotifyIcon. It shares the WPF thread's
+         message pump, so no second dispatcher is needed. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MichaelClip</AssemblyName>
@@ -18,6 +21,11 @@
        Microsoft.Extensions.DependencyInjection was never used. Keeping the
        project package-free means the build needs no NuGet restore at all. -->
   <ItemGroup>
+    <!-- WinForms' implicit usings would make Application, Padding, Timer,
+         Cursor and Brush ambiguous with their WPF counterparts, so they are
+         removed and the tray code qualifies its types instead. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <!-- Also embedded as a Resource so the About page can show the real app
          icon instead of a Segoe MDL2 placeholder. -->
     <Resource Include="Assets\app.ico" />

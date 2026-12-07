@@ -16,9 +16,50 @@ public partial class App : Application
     /// capturing, so a section far down the page can be checked visually.
     public static bool ShotScrollEnd { get; private set; }
 
+    // Single-instance guard. Named across the whole machine, so a second copy
+    // (manual double-click while one is already running, or the Startup-folder
+    // shortcut firing at logon on top of an already-running instance) detects
+    // the existing owner and exits instead of fighting over port 13129. A
+    // globally-unique name avoids clashing with unrelated apps.
+    private const string SingleInstanceMutexName =
+        "Global\\MichaelClip.SingleInstance.6786D96C-B217-4FF4-96E0-4E657A9A183D";
+
+    /// Signalled by a second launch so the instance that already owns the
+    /// mutex brings its window forward. Without it a double-click while the
+    /// app runs in the background looks exactly like "the app will not
+    /// open": the new copy exits and nothing appears on screen.
+    private const string ShowWindowEventName =
+        "Global\\MichaelClip.ShowWindow.6786D96C-B217-4FF4-96E0-4E657A9A183D";
+
+    private System.Threading.Mutex? _singleInstanceMutex;
+    private System.Threading.EventWaitHandle? _showWindowEvent;
+    private Services.TrayIconService? _trayIcon;
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        _singleInstanceMutex = new System.Threading.Mutex(
+            initiallyOwned: true, name: SingleInstanceMutexName, out var createdNew);
+
+        if (!createdNew)
+        {
+            // An instance already owns the mutex: it has the port and clipboard
+            // hook. Ask it to show its window, then quit so the running copy
+            // stays the only one.
+            Log.Warn("another instance is already running; asking it to show its window");
+            SignalRunningInstance();
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            Environment.Exit(0);
+        }
+
+        StartShowWindowListener();
+
         base.OnStartup(e);
+
+        // A tray entry is the permanent way back to a window the user
+        // minimised, so the app never looks like it failed to start.
+        _trayIcon = new Services.TrayIconService();
+        _trayIcon.Show();
 
         // Restore the persisted theme and language before any window loads.
         L10n.Load();
@@ -26,7 +67,20 @@ public partial class App : Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            Log.Error($"unhandled: {args.Exception}");
+            // Log the full picture, not just Message. A TargetInvocationException
+            // (reflection/dispatcher invoke) surfaces only the generic
+            // "target of an invocation" text; the real cause hides in the stack
+            // and the inner exception, so walk the whole chain.
+            var sb = new System.Text.StringBuilder();
+            var ex = args.Exception;
+            for (var depth = 0; ex != null; depth++)
+            {
+                if (depth > 0) sb.Append(" --> ");
+                sb.Append($"[{ex.GetType().Name}] {ex.Message}");
+                if (ex.StackTrace != null) sb.Append(" | at ").Append(ex.StackTrace);
+                ex = ex.InnerException;
+            }
+            Log.Error($"unhandled: {sb}");
             args.Handled = true;
         };
 
@@ -159,6 +213,22 @@ public partial class App : Application
         BroadcastDiscovery.Shared.Stop();
         Services.ClipboardService.Shared.Stop();
         Services.GlobalKeyboardListener.Shared.Stop();
+
+        // Release the single-instance guard so a freshly launched copy can take
+        // over immediately (e.g. right after a restart) without waiting on GC.
+        _singleInstanceMutex?.ReleaseMutex();
+        _singleInstanceMutex?.Dispose();
+        _singleInstanceMutex = null;
+
+        // Same for the show-window signal: the next launch must be able to
+        // create it again.
+        try { _showWindowEvent?.Set(); } catch { /* already disposed */ }
+        _showWindowEvent?.Dispose();
+        _showWindowEvent = null;
+
+        _trayIcon?.Dispose();
+        _trayIcon = null;
+
         base.OnExit(e);
     }
 
@@ -206,5 +276,81 @@ public partial class App : Application
         {
             Log.Warn($"SendFileFromCommandLine failed: {ex.Message}");
         }
+    }
+
+    /// Wakes the instance that already owns the mutex so it puts its window
+    /// on screen. The event is the reliable path: the running copy receives
+    /// the signal and calls ShowWindow itself, which also wins the Windows
+    /// foreground lock. If the event does not exist yet — the owner may still
+    /// be starting up — fall back to un-minimising its window directly.
+    private static void SignalRunningInstance()
+    {
+        try
+        {
+            using var handle = System.Threading.EventWaitHandle.OpenExisting(ShowWindowEventName);
+            handle.Set();
+            return;
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            Log.Warn("show-window event missing; falling back to the window itself");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"show-window signal failed: {ex.Message}");
+            return;
+        }
+
+        // Fallback: find the running copy's window and restore it. It may
+        // not come to the foreground (another process owns the foreground),
+        // but at least it is no longer stuck off-screen.
+        NativeMethods.RestoreExistingInstance();
+    }
+
+    /// Waits for the show-window signal and brings the main window forward.
+    /// Runs on a background thread; the window work is marshalled onto the
+    /// dispatcher.
+    private void StartShowWindowListener()
+    {
+        try
+        {
+            _showWindowEvent = new System.Threading.EventWaitHandle(
+                false, System.Threading.EventResetMode.AutoReset, ShowWindowEventName);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"could not create the show-window event: {ex.Message}");
+            return;
+        }
+
+        var handle = _showWindowEvent;
+        // Blocks on the handle on a background thread, then marshals the
+        // window work onto the UI thread.
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                bool signalled;
+                try
+                {
+                    signalled = await Task.Run(() => handle.WaitOne());
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+                if (!signalled) continue;
+
+                try
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                        Services.ShortcutActions.Shared.ShowMain());
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"could not show the main window: {ex.Message}");
+                }
+            }
+        });
     }
 }
