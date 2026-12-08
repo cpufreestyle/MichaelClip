@@ -13,6 +13,16 @@ public final class ClipboardStore {
     private final ClipboardManager cm;
     private final android.content.SharedPreferences prefs;
     private String lastHash = "";
+    /**
+     * Hashes this app has written to the clipboard. The change poll compares
+     * against a single lastHash, but the clipboard can be cleared by another
+     * app in between, which resets lastHash to the empty string. The next
+     * poll then sees the very same content we wrote before and records it as
+     * a fresh local copy, which then travels back to the sender. Remembering
+     * every hash we wrote closes that path.
+     */
+    private final java.util.Set<String> writtenHashes =
+            new java.util.LinkedHashSet<String>();
 
     private ClipboardStore(Context c) {
         cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -85,21 +95,33 @@ public final class ClipboardStore {
             String instance = DeviceIdentity.appInstanceId();
             String day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
                     .format(new java.util.Date());
-            long id = System.currentTimeMillis();
-            String fileName = java.util.UUID.randomUUID().toString().toUpperCase() + ".png";
-            String relative = instance + "/" + day + "/" + id + "/" + fileName;
+            // Hash the content, not the path. The path used to carry a fresh
+            // UUID and timestamp on every read, so the change poll saw a new
+            // hash every 400ms for the very same picture: it recorded a
+            // duplicate each round and pushed it to the peers, which wrote it
+            // back to their clipboard and started the cycle over. Hashing
+            // the bytes makes a repeated read of the same picture return the
+            // same hash, so the poll sees no change.
+            String contentHash = PasteItem.md5(
+                    java.util.Base64.getEncoder().encodeToString(pngBytes));
+            // The file name follows the content hash, so the stored image is
+            // reused instead of piling up one copy per poll round.
+            String fileName = contentHash.toUpperCase() + ".png";
+            String relative = instance + "/" + day + "/" + contentHash + "/" + fileName;
 
             java.io.File images = AppPaths.images();
             if (images == null) return null;
-            java.io.File dir = new java.io.File(images, instance + "/" + day + "/" + id);
+            java.io.File dir = new java.io.File(images, instance + "/" + day + "/" + contentHash);
             if (!dir.exists() && !dir.mkdirs()) return null;
             java.io.File out = new java.io.File(dir, fileName);
-            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
-            fos.write(pngBytes);
-            fos.close();
+            if (!out.exists()) {
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+                fos.write(pngBytes);
+                fos.close();
+            }
 
             PasteItem item = new PasteItem(
-                    PasteItem.md5(relative), pngBytes.length);
+                    contentHash, pngBytes.length);
             item.relativePath = relative;
             item.basePath = "images";
             item.identifiers = (mime != null ? mime : "image/png");
@@ -113,13 +135,28 @@ public final class ClipboardStore {
     public void write(PasteData data) {
         String text = clipboardText(data.item);
         if (text == null) return;
+        // Record the hash before touching the clipboard. The change poll
+        // runs every 400ms and can land between the two statements: it read
+        // the new clipboard contents while lastHash still held the old
+        // value, took the write for a fresh local copy, recorded it and
+        // pushed it back to the sender. That is how one received paste
+        // turned into two rows on both sides.
+        String hash = PasteItem.md5(text);
+        lastHash = hash;
+        synchronized (writtenHashes) {
+            writtenHashes.add(hash);
+            while (writtenHashes.size() > 64) {
+                java.util.Iterator<String> it = writtenHashes.iterator();
+                it.next();
+                it.remove();
+            }
+        }
+        prefs.edit().putString("last_hash", hash).apply();
         ClipData cd = ClipData.newPlainText("michaelclip", text);
         cm.setPrimaryClip(cd);
         // Mark what we just wrote as already seen. Without this the change
         // poll would read it back, record it as a new local copy and push it
         // straight back to the sender.
-        lastHash = PasteItem.md5(text);
-        prefs.edit().putString("last_hash", lastHash).apply();
     }
 
     /**
@@ -139,6 +176,18 @@ public final class ClipboardStore {
         // ClipboardManager has no change counter, so compare the content hash.
         PasteItem now = current();
         String h = now == null ? "" : now.hash;
+        if (!h.isEmpty()) {
+            synchronized (writtenHashes) {
+                if (writtenHashes.contains(h)) {
+                    // This exact content was written by the receive path.
+                    // Recording it again would only send the same paste back
+                    // to the device it came from.
+                    lastHash = h;
+                    prefs.edit().putString("last_hash", h).apply();
+                    return false;
+                }
+            }
+        }
         boolean changed = !h.equals(lastHash);
         if (changed) {
             lastHash = h;

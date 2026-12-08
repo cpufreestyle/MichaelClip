@@ -72,6 +72,7 @@ enum L10n {
     static var settings: String { tr("Settings", "设置") }
     static var share: String { tr("Share", "分享") }
     static var about: String { tr("About", "关于") }
+    static var author: String { tr("Developed by", "制作作者：") }
     static var searchPasteboard: String { tr("Search Pasteboard", "搜索粘贴板") }
     static var pasteboardListening: String { tr("Clipboard Listening", "剪贴板监听") }
     static var allTypes: String { tr("All Types", "全部类型") }
@@ -120,8 +121,6 @@ enum L10n {
     static var settingsShortcutDesc: String { tr("Global shortcuts", "全局快捷键") }
     static var settingsCli: String { tr("Command Line Tool", "命令行工具") }
     static var settingsCliDesc: String { tr("CLI installation", "命令行工具安装") }
-    static var settingsSupport: String { tr("Support the Author", "支持作者") }
-    static var settingsSupportDesc: String { tr("Tip jar, stays local", "打赏，仅存本机") }
     static var supportTitle: String { tr("Support MichaelClip", "支持 MichaelClip") }
     static var supportBody: String {
         tr("MichaelClip is built and maintained by one person. If it saves you time, a tip is welcome.",

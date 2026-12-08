@@ -7,8 +7,13 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 14+ requires the type-specific permission that matches
-         android:foregroundServiceType on the service. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+         android:foregroundServiceType on the service. connectedDevice has no
+         runtime limit, unlike dataSync (6h cap on Android 15+, after which the
+         system refuses to start the service again and the app crashed). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Normal permission, needed both for the connectedDevice FGS prerequisite
+         and for the multicast lock used by mDNS discovery. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice search in the IME routes through the system recognizer. -->
     <queries>
@@ -49,7 +54,7 @@
         <service
             android:name="com.michaelqiu.clip.core.SyncService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- mDNS advertisement, mirrors DesktopPasteBonjourService -->
         <service

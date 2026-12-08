@@ -333,26 +333,40 @@ struct AboutContentView: View {
     @StateObject private var theme = ThemeStore.shared
 
     var body: some View {
-        VStack(spacing: Spacing.medium) {
-            Image(systemName: "appclip")
-                .font(.system(size: 56))
-                .foregroundStyle(Color.important(scheme))
-            Text(Brand.name)
-                .font(.system(size: 22, weight: .semibold))
-            Text(L10n.version + " \(Brand.versionString)")
-                .font(AppFont.propertyText(scheme))
-                .foregroundStyle(Color.onSurfaceVariant(scheme))
-            Text(Brand.copyright)
-                .font(AppFont.propertyText(scheme))
-                .foregroundStyle(Color.onSurfaceVariant(scheme))
-            Spacer()
-            Text(Brand.tagline)
-                .font(AppFont.propertyText(scheme))
-                .foregroundStyle(Color.onSurfaceVariant(scheme))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Spacing.xLarge)
+        ScrollView {
+            VStack(spacing: Spacing.medium) {
+                Image(systemName: "appclip")
+                    .font(.system(size: 56))
+                    .foregroundStyle(Color.important(scheme))
+                Text(Brand.name)
+                    .font(.system(size: 22, weight: .semibold))
+                Text(L10n.version + " \(Brand.versionString)")
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                Text("\(L10n.author) \(Brand.author)")
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurface(scheme))
+                Text(Brand.copyright)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                Text(Brand.tagline)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Spacing.xLarge)
+
+                Divider()
+                    .overlay(Color.outlineVariant(scheme))
+                    .padding(.vertical, Spacing.small)
+
+                // The tip jar sits here rather than in Settings: it belongs
+                // with the credits, and the About page is where people look
+                // for them.
+                SupportSection(scheme: scheme)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.xLarge)
         }
-        .padding(.vertical, Spacing.xLarge)
     }
 }
 

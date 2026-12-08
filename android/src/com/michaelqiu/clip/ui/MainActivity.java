@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
 
         adapter = new PasteAdapter(this, shown);
         list.setAdapter(adapter);
+        PasteStore.get(this).addListener(storeListener);
         list.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
@@ -295,6 +296,14 @@ public final class MainActivity extends Activity {
         all.addAll(PasteStore.get(this).all());
     }
 
+    private final PasteStore.Listener storeListener = new PasteStore.Listener() {
+        @Override
+        public void onPasteStoreChanged() {
+            reloadFromStore();
+            applyFilter();
+        }
+    };
+
     private void applyFilter() {
         all.clear();
         all.addAll(PasteStore.get(this).all());
@@ -315,6 +324,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(poll);
+        PasteStore.get(this).removeListener(storeListener);
         pollThread.quit();
         // The sync server and mDNS advertisement stay up: they are owned by
         // SyncService / BonjourService, not by this Activity.

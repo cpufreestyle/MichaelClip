@@ -382,6 +382,14 @@ public final class SyncServer {
                 item.url = o.optString("url", null);
                 item.html = o.optString("html", null);
                 item.color = o.optString("color", null);
+                // A peer that sends no hash leaves the entry without one, so
+                // the duplicate check cannot match it against the local copy
+                // the clipboard poll makes of the same content. Derive the
+                // hash from the text when the peer omitted it.
+                if ((item.hash == null || item.hash.isEmpty())
+                        && (item.text != null || item.url != null)) {
+                    item.hash = PasteItem.md5(item.text != null ? item.text : item.url);
+                }
                 // The file reference travels with the item. Without these the
                 // entry arrives as an empty text item: the picture has no
                 // address, the bytes are never fetched, and nothing lands in

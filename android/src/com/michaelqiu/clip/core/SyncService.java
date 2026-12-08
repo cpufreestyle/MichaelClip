@@ -19,6 +19,7 @@ import java.util.List;
  * window-scoped components.
  */
 public final class SyncService extends Service {
+    private static final String TAG = "SyncService";
     private static final String CHANNEL = "michaelclip.sync";
     private static final int NOTIFICATION_ID = 1001;
 
@@ -42,12 +43,33 @@ public final class SyncService extends Service {
                 .setSmallIcon(com.michaelqiu.clip.R.drawable.ic_launcher_foreground)
                 .setOngoing(true)
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else {
-            startForeground(NOTIFICATION_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+        } catch (Exception e) {
+            // The sync server itself is a process-level singleton started by
+            // MainActivity, so losing the foreground wrapper only limits
+            // background lifetime. Stopping here is required: a service
+            // started with startForegroundService() must either call
+            // startForeground() or stop itself, otherwise the system kills
+            // the app with ForegroundServiceDidNotStopInTimeException.
+            Log.w(TAG, "foreground start denied, stopping service", e);
+            stopSelf();
+            return;
         }
         startAddressRefresh();
+    }
+
+    @Override
+    public void onTimeout(int startId) {
+        // No timeout applies to connectedDevice, but honor any future one by
+        // shutting down instead of letting the system kill the process.
+        Log.w(TAG, "foreground service timeout, stopping");
+        stopSelf();
     }
 
     private void startAddressRefresh() {

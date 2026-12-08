@@ -19,9 +19,17 @@ public final class PasteStore {
     private static final String FILE = "pastes.json";
     private static final int MAX_ITEMS = 500;
 
+    /** Fired on the main thread whenever the stored list changes. */
+    public interface Listener {
+        void onPasteStoreChanged();
+    }
+
     private static PasteStore instance;
     private final List<PasteData> items = new ArrayList<PasteData>();
     private final File file;
+    private final List<Listener> listeners = new ArrayList<Listener>();
+    private final android.os.Handler mainHandler = new android.os.Handler(
+            android.os.Looper.getMainLooper());
 
     private PasteStore(Context c) {
         // AppPaths.userData() walks AppContext; before Application.onCreate
@@ -32,6 +40,34 @@ public final class PasteStore {
                 : new File("/dev/null/michaelclip", FILE);
         if (c != null) AppPaths.ensureAllExist();
         if (c != null) load();
+    }
+
+    /** Register on the main thread; the callback also runs on the main thread. */
+    public synchronized void addListener(Listener l) {
+        if (l != null && !listeners.contains(l)) listeners.add(l);
+    }
+
+    public synchronized void removeListener(Listener l) {
+        listeners.remove(l);
+    }
+
+    private void notifyChanged() {
+        final List<Listener> snapshot;
+        synchronized (this) {
+            snapshot = new ArrayList<Listener>(listeners);
+        }
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                for (Listener l : snapshot) {
+                    try {
+                        l.onPasteStoreChanged();
+                    } catch (Exception e) {
+                        Log.w(TAG, "listener failed", e);
+                    }
+                }
+            }
+        });
     }
 
     public static synchronized PasteStore get(Context c) {
@@ -67,6 +103,7 @@ public final class PasteStore {
             items.remove(items.size() - 1);
         }
         save();
+        notifyChanged();
     }
 
     public synchronized void clear() {
@@ -74,6 +111,7 @@ public final class PasteStore {
         if (file.exists() && !file.delete()) {
             Log.w(TAG, "could not delete " + file);
         }
+        notifyChanged();
     }
 
     /** Persists a mutation of an already-stored entry (favorite toggle etc). */
@@ -82,6 +120,7 @@ public final class PasteStore {
             if (items.get(i).id == data.id) {
                 items.set(i, data);
                 save();
+                notifyChanged();
                 return;
             }
         }

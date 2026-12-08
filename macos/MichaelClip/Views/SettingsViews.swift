@@ -16,7 +16,6 @@ struct SettingsContentView: View {
         case network = "network"
         case shortcut = "shortcut"
         case extensionSection = "command"
-        case support = "support"
         var id: String { rawValue }
 
         var title: String {
@@ -27,7 +26,6 @@ struct SettingsContentView: View {
             case .network: return L10n.settingsNetwork
             case .shortcut: return L10n.settingsShortcut
             case .extensionSection: return L10n.settingsCli
-            case .support: return L10n.settingsSupport
             }
         }
 
@@ -39,7 +37,6 @@ struct SettingsContentView: View {
             case .network: return "network"
             case .shortcut: return "command"
             case .extensionSection: return "terminal"
-            case .support: return "cup.and.saucer"
             }
         }
 
@@ -51,7 +48,6 @@ struct SettingsContentView: View {
             case .network: return L10n.settingsNetworkDesc
             case .shortcut: return L10n.settingsShortcutDesc
             case .extensionSection: return L10n.settingsCliDesc
-            case .support: return L10n.settingsSupportDesc
             }
         }
     }
@@ -124,7 +120,6 @@ struct SettingsContentView: View {
         case .network: NetworkSettingsDetail(scheme: scheme)
         case .shortcut: ShortcutKeysDetail(scheme: scheme)
         case .extensionSection: CliToolDetail(scheme: scheme)
-        case .support: SupportDetail(scheme: scheme)
         }
     }
 }
@@ -547,7 +542,9 @@ struct CliToolDetail: View {
 /// A tip jar, deliberately dumb: one static image the user picks, stored in
 /// the app's own data folder. No payment SDK, no network call, nothing that
 /// resembles a purchase flow.
-struct SupportDetail: View {
+/// The tip-jar section. It lives on the About screen now, so it carries no
+/// scroll container of its own — the host view scrolls the whole page.
+struct SupportSection: View {
     let scheme: ColorScheme
     @State private var qrImage: NSImage?
     @State private var isImporting = false
@@ -561,45 +558,42 @@ struct SupportDetail: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.large) {
-                VStack(spacing: Spacing.tiny2X) {
-                    Text(L10n.supportTitle)
-                        .font(AppFont.settingsItemTitle(scheme))
-                        .foregroundStyle(Color.onSurface(scheme))
-                    Text(L10n.supportBody)
-                        .font(AppFont.propertyText(scheme))
-                        .foregroundStyle(Color.onSurfaceVariant(scheme))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, Spacing.xLarge)
-
-                qrCard
-
-                Button(qrImage == nil ? L10n.supportChooseImage : L10n.supportReplaceImage) {
-                    isImporting = true
-                }
-                .buttonStyle(.bordered)
-
-                if let importError {
-                    Text(importError)
-                        .font(AppFont.propertyText(scheme))
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Spacing.xLarge)
-                }
-
-                Text(L10n.supportHint)
+        VStack(spacing: Spacing.large) {
+            VStack(spacing: Spacing.tiny2X) {
+                Text(L10n.supportTitle)
+                    .font(AppFont.settingsItemTitle(scheme))
+                    .foregroundStyle(Color.onSurface(scheme))
+                Text(L10n.supportBody)
                     .font(AppFont.propertyText(scheme))
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, Spacing.xLarge)
+
+            qrCard
+
+            Button(qrImage == nil ? L10n.supportChooseImage : L10n.supportReplaceImage) {
+                isImporting = true
+            }
+            .buttonStyle(.bordered)
+
+            if let importError {
+                Text(importError)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.xLarge)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Spacing.xLarge)
+
+            Text(L10n.supportHint)
+                .font(AppFont.propertyText(scheme))
+                .foregroundStyle(Color.onSurfaceVariant(scheme))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Spacing.xLarge)
         }
+        .frame(maxWidth: .infinity)
         .onAppear(perform: loadStored)
         .fileImporter(isPresented: $isImporting,
                       allowedContentTypes: [.png, .jpeg, .image],
