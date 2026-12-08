@@ -156,7 +156,7 @@ public sealed class SyncServer : IDisposable
         // Discovery and pairing itself stay open.
         if (path is "/sync/paste" or "/pull/paste")
         {
-            if (!PeerTokens.IsValid(peerToken, originId))
+            if (!IsAuthorized(peerToken, originId, peerHost))
             {
                 Log.Warn($"rejecting unauthenticated {path} from {originId}");
                 return (403, """{"error":"not paired"}""");
@@ -201,6 +201,36 @@ public sealed class SyncServer : IDisposable
             default:
                 return (404, """{"error":"not found"}""");
         }
+    }
+
+    /// Checks the token against the identity the request claims, then falls
+    /// back to the peer at the request's source address.
+    ///
+    /// A relayed paste carries the *original* source in X-MC-Origin so the
+    /// next hop can skip it, but the token was issued to the *direct* sender.
+    /// Validating only against the header therefore rejected every relayed
+    /// item with 403. The source address identifies the direct sender, and
+    /// its token is the one that was actually issued.
+    private static bool IsAuthorized(string token, string originId, string peerHost)
+    {
+        if (PeerTokens.IsValid(token, originId)) return true;
+        if (string.IsNullOrEmpty(peerHost) || string.IsNullOrEmpty(token)) return false;
+
+        foreach (var peer in KnownPeers.All)
+        {
+            if (!string.Equals(peer.Host, peerHost, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.IsNullOrEmpty(peer.AppInstanceId) &&
+                PeerTokens.IsValid(token, peer.AppInstanceId))
+            {
+                return true;
+            }
+            if (!string.IsNullOrEmpty(peer.DeviceId) &&
+                PeerTokens.IsValid(token, peer.DeviceId))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// POST /sync/trust. Validates the pairing code the peer read off this

@@ -193,6 +193,32 @@ final class SyncServer: ObservableObject {
         })
     }
 
+    /// Checks the token against the identity the request claims, then falls
+    /// back to the peer at the request's source address.
+    ///
+    /// A relayed paste carries the *original* source in X-MC-Origin so the
+    /// next hop can skip it, but the token was issued to the *direct* sender.
+    /// Validating only against the header rejected every relayed item with
+    /// 403. The source address identifies the direct sender, and its token is
+    /// the one that was actually issued.
+    private static func isAuthorized(_ token: String, originId: String,
+                                     peerHost: String) -> Bool {
+        if PeerTokens.isValid(token: token, for: originId) { return true }
+        guard !token.isEmpty, !peerHost.isEmpty else { return false }
+
+        for peer in KnownPeers.all where peer.host == peerHost {
+            if !peer.appInstanceId.isEmpty,
+               PeerTokens.isValid(token: token, for: peer.appInstanceId) {
+                return true
+            }
+            if !peer.deviceId.isEmpty,
+               PeerTokens.isValid(token: token, for: peer.deviceId) {
+                return true
+            }
+        }
+        return false
+    }
+
     private func route(method: String, path: String, body: String,
                        peerToken: String = "", originId: String = "unknown",
                        peerHost: String = "", peerPort: Int = 0,
@@ -202,7 +228,7 @@ final class SyncServer: ObservableObject {
         // The sync routes carry clipboard content, so they require a token
         // from a completed pairing. Discovery and pairing itself stay open.
         if path == "/sync/paste" || path == "/pull/paste" || path == "/pull/file" {
-            guard PeerTokens.isValid(token: peerToken, for: originId) else {
+            guard Self.isAuthorized(peerToken, originId: originId, peerHost: peerHost) else {
                 NSLog("MichaelClip: rejecting unauthenticated \(path) from \(originId)")
                 return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
             }

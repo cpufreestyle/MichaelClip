@@ -315,13 +315,42 @@ public final class SyncServer {
         }
     }
 
+    /**
+     * Checks the token against the identity the request claims, then falls
+     * back to the peer at the request's source address.
+     *
+     * A relayed paste carries the <em>original</em> source in X-MC-Origin so
+     * the next hop can skip it, but the token was issued to the <em>direct</em>
+     * sender. Validating only against the header rejected every relayed item
+     * with 403. The source address identifies the direct sender, and its token
+     * is the one that was actually issued.
+     */
+    private static boolean isAuthorized(String token, String originId, String originHost) {
+        if (PeerTokens.isValid(AppContext.get(), originId, token)) return true;
+        if (token == null || token.isEmpty()) return false;
+        if (originHost == null || originHost.isEmpty()) return false;
+
+        for (Peer peer : KnownPeers.all(AppContext.get())) {
+            if (!originHost.equals(peer.host)) continue;
+            if (peer.appInstanceId != null && !peer.appInstanceId.isEmpty()
+                    && PeerTokens.isValid(AppContext.get(), peer.appInstanceId, token)) {
+                return true;
+            }
+            if (peer.deviceId != null && !peer.deviceId.isEmpty()
+                    && PeerTokens.isValid(AppContext.get(), peer.deviceId, token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private HttpResponse route(String method, String path, String body,
                                String peerToken, String originId, String originHost,
                                String clientAppInstanceId) {
         // Sync routes carry clipboard content: require a pairing token.
         // Discovery and pairing itself stay open.
         if ("/sync/paste".equals(path) || "/pull/paste".equals(path) || "/pull/file".equals(path)) {
-            if (!PeerTokens.isValid(AppContext.get(), originId, peerToken)) {
+            if (!isAuthorized(peerToken, originId, originHost)) {
                 Log.w(TAG, "rejecting unauthenticated " + path + " from " + originId);
                 return HttpResponse.forbidden("not paired");
             }

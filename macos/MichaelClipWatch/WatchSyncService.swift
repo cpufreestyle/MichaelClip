@@ -184,8 +184,16 @@ final class WatchSyncService: ObservableObject {
             body = ""
         }
 
+        let peerHost: String
+        if case .hostPort(let host, _) = connection.endpoint {
+            peerHost = String(describing: host).replacingOccurrences(of: "::ffff:", with: "")
+        } else {
+            peerHost = ""
+        }
+
         let (status, payload) = route(method: method, path: path, body: body,
-                                      peerToken: peerToken, originId: originId)
+                                      peerToken: peerToken, originId: originId,
+                                      peerHost: peerHost)
 
         let responseHeaders = [
             "HTTP/1.1 " + status,
@@ -202,11 +210,33 @@ final class WatchSyncService: ObservableObject {
         })
     }
 
+    /// Same rule as the desktop server: a relayed paste carries the original
+    /// source in X-MC-Origin, but the token belongs to the direct sender at
+    /// the request's source address.
+    private static func isAuthorized(_ token: String, originId: String,
+                                     peerHost: String) -> Bool {
+        if PeerTokens.isValid(token: token, for: originId) { return true }
+        guard !token.isEmpty, !peerHost.isEmpty else { return false }
+
+        for peer in KnownPeers.all where peer.host == peerHost {
+            if !peer.appInstanceId.isEmpty,
+               PeerTokens.isValid(token: token, for: peer.appInstanceId) {
+                return true
+            }
+            if !peer.deviceId.isEmpty,
+               PeerTokens.isValid(token: token, for: peer.deviceId) {
+                return true
+            }
+        }
+        return false
+    }
+
     private func route(method: String, path: String, body: String,
-                       peerToken: String = "", originId: String = "unknown") -> (String, Data) {
+                       peerToken: String = "", originId: String = "unknown",
+                       peerHost: String = "") -> (String, Data) {
         // Same gate as the desktop server: sync routes need a pairing token.
         if path == "/sync/paste" || path == "/pull/paste" {
-            guard PeerTokens.isValid(token: peerToken, for: originId) else {
+            guard Self.isAuthorized(peerToken, originId: originId, peerHost: peerHost) else {
                 return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
             }
         }
