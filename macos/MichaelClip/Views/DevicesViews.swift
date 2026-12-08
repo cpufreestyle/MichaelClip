@@ -354,15 +354,6 @@ struct AboutContentView: View {
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.xLarge)
-
-                Divider()
-                    .overlay(Color.outlineVariant(scheme))
-                    .padding(.vertical, Spacing.small)
-
-                // The tip jar sits here rather than in Settings: it belongs
-                // with the credits, and the About page is where people look
-                // for them.
-                SupportSection(scheme: scheme)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.xLarge)

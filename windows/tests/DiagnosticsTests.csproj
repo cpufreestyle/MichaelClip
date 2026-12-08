@@ -24,6 +24,9 @@
     <Compile Include="../MichaelClip/Sync/PairingCode.cs" />
     <Compile Include="../MichaelClip/Sync/SecureIdentity.cs" />
     <Compile Include="../MichaelClip/Sync/KnownPeers.cs" />
+    <!-- NetDiagnostics reads the discovered devices to tell "not found" from
+         "found but unusable", so it needs the browser that produces them. -->
+    <Compile Include="../MichaelClip/Sync/MdnsBrowser.cs" />
     <Compile Include="../MichaelClip/Sync/PasteStore.cs" />
     <Compile Include="../MichaelClip/Sync/SyncClient.cs" />
     <Compile Include="../MichaelClip/Sync/PasteRelay.cs" />

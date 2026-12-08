@@ -1080,19 +1080,6 @@ internal static class Views
         AddRight(uninstallCliRow, uninstallCliBtn);
         root.Children.Add(uninstallCliRow);
 
-        // ---- Support ----
-        root.Children.Add(Section(L10n.SupportSection));
-        var alipayRow = SettingRow(L10n.Alipay);
-        var alipayText = new TextBlock
-        {
-            Text = "支付宝收款码",
-            Style = (Style)Application.Current.Resources["Muted"],
-            FontSize = 11,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        AddRight(alipayRow, alipayText);
-        root.Children.Add(alipayRow);
-
         Cardify(root);
         scroll.Content = root;
         return scroll;

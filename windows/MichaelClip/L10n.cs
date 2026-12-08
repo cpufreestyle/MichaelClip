@@ -163,7 +163,6 @@ public static class L10n
     public static string NetworkSection => T("Network", "网络");
     public static string ShortcutSection => T("Shortcut Keys", "快捷键");
     public static string CliSection => T("CLI Tool", "命令行工具");
-    public static string SupportSection => T("Support", "支持");
 
     // Appearance
     public static string Theme => T("Theme", "主题");
@@ -240,7 +239,6 @@ public static class L10n
     public static string UninstallCli => T("Uninstall CLI", "卸载命令行工具");
 
     // Support
-    public static string Alipay => T("Alipay", "支付宝");
 
     public static string Version => T("Version", "版本");
 
