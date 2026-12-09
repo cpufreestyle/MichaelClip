@@ -5,7 +5,7 @@
 
 ```bash
 export PATH=/tmp/dotnet:$PATH     # 或本机 dotnet
-cd /Users/a1-6/MichaelClip/windows
+cd /Users/a1-6/AI Shared/repo/michaelclip-android/windows
 
 dotnet run --project tests/ProtocolCompatibility.csproj -v q --nologo
 dotnet run --project tests/SyncServerTests.csproj       -v q --nologo

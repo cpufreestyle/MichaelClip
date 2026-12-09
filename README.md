@@ -18,7 +18,7 @@ michaelclip/
 ### macOS / iOS
 
 ```bash
-cd "/Users/a1-6/MichaelClip/macos"
+cd "/Users/a1-6/AI Shared/repo/michaelclip-android/macos"
 xcodebuild -project MichaelClip.xcodeproj -scheme MichaelClip -destination 'platform=macOS' build
 ```
 ### iOS 模拟器 / 真机
@@ -34,7 +34,7 @@ xcodebuild -project MichaelClip.xcodeproj -scheme MichaelCliOS -allowProvisionin
 ### Android
 
 ```bash
-cd "/Users/a1-6/MichaelClip/android"
+cd "/Users/a1-6/AI Shared/repo/michaelclip-android/android"
 ./build.sh
 ```
 
