@@ -43,7 +43,11 @@ public static class L10n
     // Navigation — wording matches macos/MichaelClip/L10n.swift.
     public static string ClipboardTab => T("Pasteboard", "粘贴板");
     public static string ShowMain => T("Show main window", "显示主窗口");
+    public static string ShowMainHint => T("Restore the main window and bring it to the front.",
+        "显示主窗口并切到前台。");
     public static string ShowSearch => T("Show search", "显示搜索");
+    public static string ShowSearchHint => T("Open the global search window, or close it if already open.",
+        "打开全局搜索窗口；已经开着时关闭它。");
     public static string DevicesTab => T("Devices", "设备");
     public static string SettingsTab => T("Settings", "设置");
     public static string ShareTab => T("Share", "分享");
@@ -169,26 +173,65 @@ public static class L10n
     public static string LanguageSetting => T("Language", "语言");
     public static string SearchWindowHeight => T("Search window height", "搜索窗口高度");
     public static string EnableUrlPreview => T("URL preview", "URL 预览");
+    public static string TipEnableUrlPreview => T(
+        "Fetch the page title when you copy a link so it is easier to recognize later (needs internet).",
+        "复制网址时抓取网页标题，让记录更容易认出来（需要联网）。");
 
     // Pasteboard
     public static string PastePrimaryTypeOnly => T("Primary type only", "仅粘贴主类型");
+    public static string TipPastePrimaryTypeOnly => T(
+        "When one item carries both text and an image, paste only its primary type so you do not get a duplicate.",
+        "一条记录同时有文字和图片时，只按主要类型粘贴，避免贴出重复内容。");
     public static string MaxNonFilePasteSize => T("Max non-file paste size", "最大非文件粘贴大小");
+    public static string TipMaxNonFilePasteSize => T(
+        "Text and images larger than this are not kept in history. Files are not affected.",
+        "超过这个大小的文字和图片不再存入记录，文件不受限制。");
     public static string Sound => T("Sound", "声音");
     public static string SyncText => T("Sync text", "同步文本");
+    public static string TipSyncText => T(
+        "Sync copied text to paired devices. Turn it off to keep text on this device only.",
+        "把复制的文字同步给已配对的设备；关掉后文字只留在本机。");
 
     // Storage
     public static string StoragePath => T("Storage path", "存储路径");
     public static string MaxStorage => T("Max storage", "最大存储");
+    public static string TipMaxStorage => T(
+        "Disk cap for history. Once reached, older records are removed according to the cleanup settings.",
+        "历史记录占用磁盘的上限，达到后按清理设置删掉旧记录。");
     public static string ExpireCleanup => T("Expire cleanup", "过期清理");
+    public static string TipExpireCleanup => T(
+        "Automatically remove the oldest records when storage reaches its limit.",
+        "存储用量达到上限时，自动删除最旧的记录。");
     public static string CleanupPercent => T("Cleanup percent", "清理百分比");
+    public static string TipCleanupPercent => T(
+        "How much of the oldest history to remove in one cleanup. Higher values free more space at once.",
+        "每次清理删掉最旧记录的百分比。数值越大，一次释放的空间越多。");
 
     // Network
     public static string SyncPort => T("Sync port", "同步端口");
+    public static string TipSyncPort => T(
+        "Port the sync service listens on. If it is busy the app falls back to a spare port; this shows the one in use.",
+        "同步服务监听的端口。被占用时会自动换到备用端口，这里显示当前实际使用的端口。");
     public static string Discovery => T("Discovery", "局域网发现");
+    public static string TipDiscovery => T(
+        "Find peers on the same network via mDNS and broadcast. Turn it off to stop automatic discovery.",
+        "通过 mDNS 和局域网广播寻找同一网络里的其他设备。关掉后设备列表不再自动更新。");
     public static string SubnetScan => T("Scan subnet for peers", "扫描子网查找设备");
+    public static string TipSubnetScan => T(
+        "Actively probe this subnet for peers that do not announce themselves. Faster than waiting, but briefly creates more network traffic.",
+        "主动扫描本网段，找出没有广播自己的设备。比等待发现快，但会短暂产生较多网络请求。");
     public static string EncryptedSync => T("Encrypted sync", "加密同步");
+    public static string TipEncryptedSync => T(
+        "Encrypt clipboard transfers between paired devices. Both devices must use the same setting.",
+        "配对设备之间加密传输剪贴板内容。两端设置要一致，否则无法同步。");
     public static string Blacklist => T("Blacklist", "黑名单");
+    public static string TipBlacklist => T(
+        "IPs you do not want to receive clipboard from, separated by commas.",
+        "不想接收其剪贴板的设备 IP，用逗号分隔。");
     public static string ManualProxy => T("Manual proxy", "手动代理");
+    public static string TipManualProxy => T(
+        "Reach peers through a proxy, useful across subnets or remote links.",
+        "通过代理连接对端设备，适合跨网段或远程场景。");
     public static string ProxyHost => T("Proxy host", "代理主机");
     public static string ProxyPort => T("Proxy port", "代理端口");
 
@@ -210,6 +253,32 @@ public static class L10n
     public static string ActionHideWindow => T("Hide window", "隐藏窗口");
     public static string ActionToggleMonitoring => T("Toggle monitoring", "开关监听");
     public static string ActionToggleEncrypt => T("Toggle encryption", "开关加密");
+
+    // Plain-language explanations shown when hovering a shortcut name.
+    public static string TipActionPaste => T(
+        "Write the selected record to the clipboard, then press Ctrl+V in the target app.",
+        "把选中的记录写入剪贴板，然后到目标程序里按 Ctrl+V。");
+    public static string TipActionPastePlainText => T(
+        "Paste the selected record as plain text, dropping links and rich formatting.",
+        "把选中的记录当作纯文本粘贴，去掉链接和富文本格式。");
+    public static string TipActionPastePrimaryType => T(
+        "Paste only the item's primary type: an image record pastes the image, not its caption.",
+        "只粘贴这条记录的主要类型：图片记录就贴图片，而不是附带的文字。");
+    public static string TipActionPasteLocalLast => T(
+        "Write this device's most recent copy to the clipboard without opening the window.",
+        "把本机最近一次复制的内容直接写入剪贴板，不用打开窗口挑。");
+    public static string TipActionPasteRemoteLast => T(
+        "Write the most recent item synced from another device to the clipboard.",
+        "把其他设备最近同步过来的内容直接写入剪贴板。");
+    public static string TipActionHideWindow => T(
+        "Minimize the main window; clipboard listening keeps running.",
+        "把主窗口最小化到后台，剪贴板监听继续工作。");
+    public static string TipActionToggleMonitoring => T(
+        "Turn clipboard monitoring on or off. When off, new copies are not recorded.",
+        "一键开关剪贴板监听。关掉后不再记录新复制的内容。");
+    public static string TipActionToggleEncrypt => T(
+        "Turn sync encryption on or off. Both devices must use the same setting.",
+        "一键开关同步加密。两端设置要一致。");
 
     // Shortcut settings
     public static string ShortcutKeys => T("Shortcut Keys", "快捷键");

@@ -178,4 +178,22 @@ public static class ShortcutKeys
         ToggleEncrypt => L10n.ActionToggleEncrypt,
         _ => action
     };
+
+    /// Hover explanation in the settings list. Shortcut names like "paste
+    /// primary type" are CrossPaste jargon, so the list explains what each
+    /// one actually does instead of making the user guess.
+    public static string Hint(string action) => action switch
+    {
+        Paste => L10n.TipActionPaste,
+        PastePlainText => L10n.TipActionPastePlainText,
+        PastePrimaryType => L10n.TipActionPastePrimaryType,
+        PasteLocalLast => L10n.TipActionPasteLocalLast,
+        PasteRemoteLast => L10n.TipActionPasteRemoteLast,
+        ShowMain => L10n.ShowMainHint,
+        ShowSearch => L10n.ShowSearchHint,
+        HideWindow => L10n.TipActionHideWindow,
+        TogglePasteboardMonitoring => L10n.TipActionToggleMonitoring,
+        ToggleEncrypt => L10n.TipActionToggleEncrypt,
+        _ => Label(action)
+    };
 }

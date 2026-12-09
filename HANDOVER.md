@@ -1,6 +1,7 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-03  |  仓库状态：main 已关联 GitHub 公开仓库（见第 34 节）
+最后更新：2026-12-09  |  仓库状态：main @ d06f320，已关联 GitHub 公开仓库；
+工作区有 5 个未提交文件（第 35 节：Windows 设置页悬停注释），未提交、未推送。
 
 ## 1. 项目是什么
 
@@ -2090,3 +2091,62 @@ adb logcat -d | grep -A 20 'FATAL EXCEPTION'
   去掉「图片」，英文侧 `this Mac` → `this machine`，空态说明括号改为逗号分隔。
 - §32（`f257946`）：支付宝收款码已填入 App 数据目录，界面渲染正常。
 - 以上均已推送，`main = origin/main = 4631e0b`，工作区干净。
+
+---
+
+## 35. 2026-12-09 Windows 设置页：难懂选项加悬停注释
+
+用户反馈「仅粘贴主类型」「清理百分比」「加密同步」等术语看不懂，要求做悬停注释。
+本次只改 Windows 端；macOS 端的 `SettingsRow` 已有 subtitle 解释机制，且当前环境
+无法编译 Swift 验证，故保持原样。
+
+**改动**（代码/测试 4 个文件 + 本节，均未提交）：
+- `windows/MichaelClip/L10n.cs`：新增 23 条 `Tip*` 中英双语解释（13 个设置项
+  + 10 个快捷键动作），另加 `ShowMainHint` / `ShowSearchHint`。
+- `windows/MichaelClip/Sync/ShortcutKeys.cs`：新增 `Hint(action)`，把 CrossPaste
+  风格的动作名映射成人话；未知动作回退到 `Label`。
+- `windows/MichaelClip/Views/Views.cs`：`SettingRow(label, tip)` 增加可选 tip；
+  新增 `WithHelp()`，用 Auto/Auto 两列 Grid + 左对齐把 `?` 图标贴在标签右侧
+  （第一版用 Star/Auto，图标飘到行尾，已修）；快捷键行的动作名同样包一层。
+- `windows/tests/KeyboardTests.cs`：新增 8b 节，逐个动作验证中英 hint 非空、
+  且不等于标签本身（20 条断言）。
+
+**实测**：
+- `dotnet build MichaelClip.sln`：0 警告 0 错误（8.54 s / 4.41 s）。
+- `KeyboardTests`：ALL PASS，含新增 20 条 hint 断言。
+- `--screen settings --shot` 截图目视确认图标紧挨标签、无叠字：
+  `C:/Users/qm081/WorkBuddy/spaces/2026_11_30_15-57-40/michaelclip-help-settings.png`
+  （37356 字节）、`.../michaelclip-help-shortcuts.png`（47031 字节）。
+
+**当前接手状态（2026-12-09 14:39）**：
+
+- 分支 `main`，HEAD `d06f320`；远端 `https://github.com/cpufreestyle/MichaelClip.git`。
+- 工作区 5 个修改文件：`HANDOVER.md`、`windows/MichaelClip/L10n.cs`、
+  `windows/MichaelClip/Sync/ShortcutKeys.cs`、`windows/MichaelClip/Views/Views.cs`、
+  `windows/tests/KeyboardTests.cs`。无新增/删除文件，截图已移出仓库。
+- 未提交、未推送。按用户惯例，需明确要求才 commit / push。
+- 复核命令（本机 Git Bash，SDK 不在 PATH）：
+  `DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 /c/Users/qm081/.dotnet/dotnet build "D:/ai share/repo/MichaelClip/windows/MichaelClip.sln" -v q --nologo`
+- 复现截图：
+  `"D:/ai share/repo/MichaelClip/windows/MichaelClip/bin/Debug/net8.0-windows/MichaelClip.exe" --screen settings --shot <png>`
+  （加 `--scroll-end` 看快捷键区；进程截图后自动退出。）
+- 本次交接记录：`D:/ai share/repo/MichaelClip/.workbuddy/memory/2026-12-09.md`
+  （1124 字节）。
+
+**14:44 补记——「没看到悬停注释」根因**：用户运行的是 `windows/publish/MichaelClip.exe`
+（12/4 19:46 旧包，336896 字节），不含本次改动；悬停图标只在 12/9 新 Debug 包里。
+处理：停掉旧进程 PID 66152，旧目录移到
+`C:/Users/qm081/AppData/Local/Temp/michaelclip-publish-old-20261209-144427`，
+用 `/c/Users/qm081/.dotnet/dotnet.exe publish -c Release -r win-x64 --self-contained true`
+重新发布。新包 `windows/publish/MichaelClip.exe`（172032 字节）/ `MichaelClip.dll`
+（313856 字节，12/9 14:44:35）；字节搜索确认新 dll 含「图片记录就贴图片」，旧 dll 不含。
+**注意**：`--shot` 静态截图拍不到悬停浮层，只能看到 `?` 图标；要验证文字需真机鼠标悬停。
+
+**15:00 补记——「悬停不出注释」修复**：用户点问号无反应。定位到两个原因：
+1. 原实现 `InitialShowDelay` 用 WPF 默认 ~400 ms，感觉像没弹 → 改为 `SetInitialShowDelay(host, 0)`。
+2. host 和 glyph 各挂一个 ToolTip 实例，WPF 取错对象导致浮层不弹 → 改为只用一个
+   `tipControl` 挂在 host 上；glyph 点击时 `tipControl.IsOpen = true` 兜底。
+用最小 WPF 程序验证机制可用（悬停后弹出 `Xaml_WindowedPopupClass` 165×38 窗口），
+再在发布版主程序枚举窗口，悬停问号后确认弹出 96×63 的 `Xaml_WindowedPopupClass`。
+最终发布 `windows/publish/MichaelClip.dll` 314368 字节（12/9 14:59:56）；build 0 错误、
+KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。

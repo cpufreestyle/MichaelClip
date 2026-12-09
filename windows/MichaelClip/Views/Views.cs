@@ -667,7 +667,7 @@ internal static class Views
         AddRight(searchHeightRow, searchHeightText);
         root.Children.Add(searchHeightRow);
 
-        var urlPreviewRow = SettingRow(L10n.EnableUrlPreview);
+        var urlPreviewRow = SettingRow(L10n.EnableUrlPreview, L10n.TipEnableUrlPreview);
         var urlPreviewToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("enableUrlPreview", false),
@@ -692,7 +692,7 @@ internal static class Views
         AddRight(pasteListenRow, pasteListenToggle);
         root.Children.Add(pasteListenRow);
 
-        var pastePrimaryRow = SettingRow(L10n.PastePrimaryTypeOnly);
+        var pastePrimaryRow = SettingRow(L10n.PastePrimaryTypeOnly, L10n.TipPastePrimaryTypeOnly);
         var pastePrimaryToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("pastePrimaryTypeOnly", false),
@@ -703,7 +703,7 @@ internal static class Views
         AddRight(pastePrimaryRow, pastePrimaryToggle);
         root.Children.Add(pastePrimaryRow);
 
-        var maxPasteRow = SettingRow(L10n.MaxNonFilePasteSize);
+        var maxPasteRow = SettingRow(L10n.MaxNonFilePasteSize, L10n.TipMaxNonFilePasteSize);
         var maxPasteSlider = new Slider
         {
             Minimum = 1,
@@ -743,7 +743,7 @@ internal static class Views
         AddRight(soundRow, soundToggle);
         root.Children.Add(soundRow);
 
-        var syncTextRow = SettingRow(L10n.SyncText);
+        var syncTextRow = SettingRow(L10n.SyncText, L10n.TipSyncText);
         var syncTextToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("syncText", true),
@@ -769,7 +769,7 @@ internal static class Views
         AddRight(storagePathRow, storagePathText);
         root.Children.Add(storagePathRow);
 
-        var maxStorageRow = SettingRow(L10n.MaxStorage);
+        var maxStorageRow = SettingRow(L10n.MaxStorage, L10n.TipMaxStorage);
         var maxStorageSlider = new Slider
         {
             Minimum = 100,
@@ -798,7 +798,7 @@ internal static class Views
         AddRight(maxStorageRow, maxStorageText);
         root.Children.Add(maxStorageRow);
 
-        var expireRow = SettingRow(L10n.ExpireCleanup);
+        var expireRow = SettingRow(L10n.ExpireCleanup, L10n.TipExpireCleanup);
         var expireToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("expireCleanup", true),
@@ -809,7 +809,7 @@ internal static class Views
         AddRight(expireRow, expireToggle);
         root.Children.Add(expireRow);
 
-        var cleanupPctRow = SettingRow(L10n.CleanupPercent);
+        var cleanupPctRow = SettingRow(L10n.CleanupPercent, L10n.TipCleanupPercent);
         var cleanupPctSlider = new Slider
         {
             Minimum = 10,
@@ -841,7 +841,7 @@ internal static class Views
         // ---- Network ----
         root.Children.Add(Section(L10n.NetworkSection));
 
-        var portRow = SettingRow(L10n.SyncPort);
+        var portRow = SettingRow(L10n.SyncPort, L10n.TipSyncPort);
         AddRight(portRow, new TextBlock
         {
             Text = SyncServer.Shared.Port.ToString(),
@@ -849,7 +849,7 @@ internal static class Views
         });
         root.Children.Add(portRow);
 
-        var discoveryRow = SettingRow(L10n.Discovery);
+        var discoveryRow = SettingRow(L10n.Discovery, L10n.TipDiscovery);
         var discoveryToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("discovery", true),
@@ -871,7 +871,7 @@ internal static class Views
         AddRight(discoveryRow, discoveryToggle);
         root.Children.Add(discoveryRow);
 
-        var subnetRow = SettingRow(L10n.SubnetScan);
+        var subnetRow = SettingRow(L10n.SubnetScan, L10n.TipSubnetScan);
         var subnetToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("subnetScan", true),
@@ -886,7 +886,7 @@ internal static class Views
         AddRight(subnetRow, subnetToggle);
         root.Children.Add(subnetRow);
 
-        var encryptRow = SettingRow(L10n.EncryptedSync);
+        var encryptRow = SettingRow(L10n.EncryptedSync, L10n.TipEncryptedSync);
         var encryptToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("encryptedSync", true),
@@ -897,7 +897,7 @@ internal static class Views
         AddRight(encryptRow, encryptToggle);
         root.Children.Add(encryptRow);
 
-        var blacklistRow = SettingRow(L10n.Blacklist);
+        var blacklistRow = SettingRow(L10n.Blacklist, L10n.TipBlacklist);
         var blacklistText = new TextBox
         {
             Text = SettingsStore.GetString("blacklist") ?? "",
@@ -908,7 +908,7 @@ internal static class Views
         AddRight(blacklistRow, blacklistText);
         root.Children.Add(blacklistRow);
 
-        var proxyRow = SettingRow(L10n.ManualProxy);
+        var proxyRow = SettingRow(L10n.ManualProxy, L10n.TipManualProxy);
         var proxyToggle = new CheckBox
         {
             IsChecked = SettingsStore.GetBool("manualProxy", false),
@@ -1530,7 +1530,7 @@ internal static class Views
     /// Call sites add widgets through AddRight() so they always land in the
     /// second column; a bare `row.Children.Add` would sit in column 0 and
     /// paint the widget over the label.
-    private static Grid SettingRow(string label)
+    private static Grid SettingRow(string label, string? tip = null)
     {
         // Uniform 44 px rows: without a MinHeight the row height followed
         // whichever control happened to be tallest, which made the list look
@@ -1546,8 +1546,52 @@ internal static class Views
             Foreground = (Brush)Application.Current.Resources["OnSurface"]
         };
         Grid.SetColumn(text, 0);
-        grid.Children.Add(text);
+        grid.Children.Add(tip is null ? text : WithHelp(text, tip));
         return grid;
+    }
+
+    /// Wraps a label with a small help glyph and a hover explanation. Both
+    /// columns are Auto and the host is left-aligned, so the glyph sits right
+    /// after the label instead of drifting to the far end of the row.
+    private static Grid WithHelp(UIElement label, string tip)
+    {
+        // One ToolTip instance on the host covers both the label and the
+        // glyph. Giving the glyph its own ToolTip made WPF pick the wrong
+        // one and the bubble never appeared.
+        var tipControl = new ToolTip { Content = tip };
+        var host = new Grid
+        {
+            ToolTip = tipControl,
+            Cursor = Cursors.Help,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        // Show immediately on hover — WPF's ~400 ms default feels like the
+        // tooltip never appears, which is exactly what the user reported.
+        ToolTipService.SetInitialShowDelay(host, 0);
+        ToolTipService.SetShowDuration(host, 12000);
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(label, 0);
+        host.Children.Add(label);
+        var glyph = new TextBlock
+        {
+            Text = "\uE897", // Segoe MDL2 "Help"
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 11,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        // Clicking the glyph opens the same tooltip as hovering.
+        glyph.MouseLeftButtonUp += (_, _) =>
+        {
+            tipControl.PlacementTarget = host;
+            tipControl.IsOpen = true;
+        };
+        Grid.SetColumn(glyph, 1);
+        host.Children.Add(glyph);
+        return host;
     }
 
     /// Adds a control to the right-hand column of a SettingRow, stacking
@@ -1604,7 +1648,10 @@ internal static class Views
                 Foreground = (Brush)Application.Current.Resources["OnSurface"]
             };
             Grid.SetColumn(name, 0);
-            row.Children.Add(name);
+            // Shortcut names are CrossPaste jargon ("paste primary type"):
+            // the same help glyph + hover text as the settings rows makes
+            // each action self-explanatory without opening a manual.
+            row.Children.Add(WithHelp(name, Sync.ShortcutKeys.Hint(action)));
 
             var panelRight = new StackPanel
             {

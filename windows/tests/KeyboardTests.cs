@@ -119,6 +119,19 @@ foreach (var action in ShortcutKeys.All)
     Check($"label for {action}", !string.IsNullOrEmpty(ShortcutKeys.Label(action)));
 }
 
+// 8b. Every action also has a hover explanation, in both languages. A hint
+//     that merely repeats the label would leave "paste primary type" as
+//     unexplained as before, so check it actually says something more.
+foreach (var action in ShortcutKeys.All)
+{
+    var zhHint = ShortcutKeys.Hint(action);
+    Check($"hint for {action}", !string.IsNullOrEmpty(zhHint) && zhHint != ShortcutKeys.Label(action));
+    L10n.Current = Language.English;
+    var enHint = ShortcutKeys.Hint(action);
+    L10n.Current = Language.Chinese;
+    Check($"English hint for {action}", !string.IsNullOrEmpty(enHint) && enHint != zhHint);
+}
+
 // 9. The key table covers everything a binding needs.
 Check("modifiers are recognised",
     KeyboardKeys.IsModifier(ctrl) && KeyboardKeys.IsModifier(alt)
