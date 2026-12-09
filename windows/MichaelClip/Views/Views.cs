@@ -15,6 +15,39 @@ namespace MichaelClip.Views;
 
 internal static class Views
 {
+    // About-page update row. Kept as a field so a background check can
+    // refresh it in place without rebuilding the whole page.
+    private static TextBlock? _updateStatus;
+    private static Button? _updateAction;
+    private static bool _updateChecking;
+
+    /// Called after a check completes so the About page reflects the result.
+    public static void RefreshUpdateRow()
+    {
+        var status = _updateStatus;
+        var action = _updateAction;
+        if (status is null || action is null) return;
+        _updateChecking = false;
+
+        var result = App.LastUpdateResult;
+        if (result.Available)
+        {
+            status.Text = $"{L10n.UpdateAvailable} {result.Version}";
+            action.Content = L10n.UpdateDownload;
+            var url = result.DownloadUrl.Length > 0 ? result.DownloadUrl : result.ReleaseUrl;
+            action.Tag = url;
+            action.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            status.Text = !App.UpdateCheckAttempted ? L10n.UpdateNotChecked
+                : result.Checked ? L10n.UpdateUpToDate : L10n.UpdateCheckFailed;
+            action.Content = L10n.CheckUpdates;
+            action.Tag = null;
+            action.Visibility = result.Checked ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
     public static UIElement ClipboardScreen(MainWindow host)
     {
         // Mirrors PasteboardContentView in SwiftUI: a VStack of header,
@@ -1397,10 +1430,88 @@ internal static class Views
         rows.Children.Add(InfoRow("\uE774", "GitHub", Brand.Repository,
             "https://" + Brand.Repository));
         rows.Children.Add(InfoRow("\uE8F2", "版权", Brand.Copyright, null));
+        rows.Children.Add(UpdateRow());
         card.Child = rows;
         root.Children.Add(card);
 
         return root;
+    }
+
+    /// Update row: a status label plus a button that either starts a check
+    /// or opens the download page once a newer release is known.
+    private static UIElement UpdateRow()
+    {
+        var grid = new Grid { MinHeight = 44 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new TextBlock
+        {
+            Text = "\uE895", // Segoe MDL2 "Sync"
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 14,
+            Width = 22,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        Grid.SetColumn(icon, 0);
+        grid.Children.Add(icon);
+
+        var status = new TextBlock
+        {
+            Text = L10n.UpdateNotChecked,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            Foreground = (Brush)Application.Current.Resources["OnSurfaceVariant"]
+        };
+        Grid.SetColumn(status, 1);
+        grid.Children.Add(status);
+
+        var action = new Button
+        {
+            Content = L10n.CheckUpdates,
+            FontSize = 11,
+            Height = 28,
+            Padding = new Thickness(10, 4, 10, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = (Brush)Application.Current.Resources["Primary"]
+        };
+        Grid.SetColumn(action, 2);
+        grid.Children.Add(action);
+
+        _updateStatus = status;
+        _updateAction = action;
+        // A check may have finished before the user opened this page.
+        if (App.LastUpdateResult.Available) RefreshUpdateRow();
+
+        action.Click += (_, _) =>
+        {
+            if (action.Tag is string url)
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = url, UseShellExecute = true
+                    });
+                }
+                catch { /* opening the browser is best effort */ }
+                return;
+            }
+            if (_updateChecking) return;
+            _updateChecking = true;
+            status.Text = L10n.UpdateChecking;
+            action.IsEnabled = false;
+            _ = App.CheckForUpdatesAsync(showResult: true).ContinueWith(_ =>
+                action.Dispatcher.InvokeAsync(() => action.IsEnabled = true));
+        };
+
+        return grid;
     }
 
     /// One About row: glyph, label, muted value, and an optional link target.

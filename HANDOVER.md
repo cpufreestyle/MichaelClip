@@ -2150,3 +2150,55 @@ adb logcat -d | grep -A 20 'FATAL EXCEPTION'
 再在发布版主程序枚举窗口，悬停问号后确认弹出 96×63 的 `Xaml_WindowedPopupClass`。
 最终发布 `windows/publish/MichaelClip.dll` 314368 字节（12/9 14:59:56）；build 0 错误、
 KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。
+
+**15:40 GitHub Release v2.2.1 已发布**：
+`https://github.com/cpufreestyle/MichaelClip/releases/tag/v2.2.1`
+
+- 提交 `d68a89b`（feat(windows): 设置页悬停注释，版本 2.2.0 → 2.2.1）；
+  rebase 到远端 `8da8964`（第二次启动唤醒 + 托盘图标）和 `ca86d0e`（403 鉴权回退）之后。
+- tag `v2.2.1` 曾误指向 rebase 前的 `fa09f15`，已删远端 tag 重打并核对指向 `d68a89b`。
+- `main = origin/main = v2.2.1 = d68a89b`，工作区干净。
+- 资产 `MichaelClip-2.2.1-win-x64.zip`（72369570 字节，自包含 win-x64，464 个文件）；
+  包内 `MichaelClip.dll` 321024 字节（15:39:19），含上述三个修复。
+- 发布流程：改 `Brand.cs` 版本号 → build + KeyboardTests → publish（`-c Release -r win-x64
+  --self-contained true`）→ `Compress-Archive` → commit → rebase → push main → tag → push tag →
+  `gh release create v2.2.1 <zip> --repo cpufreestyle/MichaelClip`。
+- **坑**：本机 Git Bash 调 `gh api /repos/...` 会把前导 `/` 当文件系统路径，
+  要写 `gh api repos/...`；代理下的 gh 用 `env -u http_proxy -u https_proxy` 直连。
+
+## §36 Windows 自动更新检查（16:45，未提交）
+
+用户问「有没有自动更新功能」→ 三个平台都没有（macOS 的 `checkUpdates()` 是空函数），
+选择「加」。当前仓库改动 11 个文件，未提交、未推送。
+
+**实现**（只检查不自动覆盖 exe——Windows 锁定运行中的文件，半写入比旧版更糟）：
+- `windows/MichaelClip/Services/UpdateChecker.cs`（新增）：`CheckAsync` 调
+  `https://api.github.com/repos/cpufreestyle/MichaelClip/releases/latest`，6s 超时，
+  带 User-Agent；`Parse` 为纯函数，从 `tag_name` / `html_url` / `assets` 取
+  `win-x64*.zip` 的 `browser_download_url`；`IsNewer` 去 `v` 前缀、去 prerelease 后缀、
+  补零后按 `Version` 比较，格式非法一律不提示；`UpdateInfo.None`（失败）与
+  `Fresh`（成功但无更新）分开，避免关于页误报「已是最新」。
+- `App.xaml.cs`：启动 8s 后后台检查（带 `--shot` 跳过），发现新版本弹一次托盘气泡
+  （`updateNotifiedVersion` 记录已通知版本）；结果调度回 UI 线程再改 WPF 元素。
+  托盘菜单和关于页都能手动触发；`--check-update` 自检参数立即检查并把结果写到
+  `%APPDATA%\MichaelClip\update-selftest.txt` 后退出。
+- `TrayIconService.cs`：`Notify()` 气泡 + 菜单项本地化（含 `L10n.Quit`）。
+- `Views.cs`：关于页卡片加更新行（状态 + 「检查更新」/「前往下载」按钮），
+  `RefreshUpdateRow()` 原地刷新；区分「尚未检查 / 检查失败 / 已是最新 / 发现新版本」。
+- `L10n.cs` 加 10 条中英文案；`MichaelClip.csproj` `<Version>` 2.2.0 → 2.2.1
+  （与 `Brand.cs` 对齐）。
+- `tests/UpdateTests.csproj/.cs`（新增）：21 条断言，覆盖版本比较、JSON 解析、
+  资产筛选、代理 HTML、502 静默、真实 HTTP 层（FakeHandler）。
+- `windows/build.sh` 测试清单加 `UpdateTests`；
+  `tests/DiagnosticsTests.csproj` 补 `MdnsBrowser.cs` 引用（修历史遗留编译错误）。
+
+**实测**：
+- build 0 警告 0 错误；UpdateTests / FilterTests / DiagnosticsTests 等 8 项 ALL PASS。
+- `InteropTests` 仍连真机 `172.16.20.247` 且 `MC_INTEROP_LOCAL=1` 也有历史 bug，未动。
+- 真实 API：`curl` 返回 `tag=v2.2.1` + `MichaelClip-2.2.1-win-x64.zip`。
+- 发布版 `--check-update`：当前版本得 `checked=True available=False`；临时编译
+  2.2.0 的 Debug 产物得 `available=True version=v2.2.1` + 正确 zip URL（已恢复并重编译）。
+- 发布：`windows/publish/MichaelClip.dll` 334336 字节（12/9 16:45:47）；
+  关于页截图 `C:/Users/qm081/WorkBuddy/spaces/2026_11_30_15-57-40/about-update-final.png`。
+- 注意：GitHub API 未走代理时可达；用户环境的代理若拦截，检查会静默失败并显示
+  「检查失败（可能离线）」，不影响主程序。

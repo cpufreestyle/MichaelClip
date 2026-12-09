@@ -30,5 +30,8 @@
     <Compile Include="../MichaelClip/Sync/PairingClient.cs" />
     <Compile Include="../MichaelClip/Sync/SyncServer.cs" />
     <Compile Include="../MichaelClip/Sync/NetDiagnostics.cs" />
+    <!-- NetDiagnostics explains a "discovered but unreachable" peer by
+         checking the same device list the UI uses, so it needs MdnsBrowser. -->
+    <Compile Include="../MichaelClip/Sync/MdnsBrowser.cs" />
   </ItemGroup>
 </Project>

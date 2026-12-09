@@ -35,6 +35,10 @@ public partial class App : Application
     private System.Threading.EventWaitHandle? _showWindowEvent;
     private Services.TrayIconService? _trayIcon;
 
+    /// The latest release we already told the user about. Stored so a start
+    /// on every logon does not repeat the same balloon forever.
+    private const string NotifiedUpdateKey = "updateNotifiedVersion";
+
     protected override void OnStartup(StartupEventArgs e)
     {
         _singleInstanceMutex = new System.Threading.Mutex(
@@ -159,6 +163,77 @@ public partial class App : Application
         {
             Log.Error($"global keyboard listener unavailable: {ex.Message}");
         }
+
+        // Update check is best effort: it runs well after startup, off the UI
+        // thread, and never blocks or reports a successful launch. A balloon
+        // is enough — an exe that updates itself while running would fail
+        // because Windows locks the file, so we only point at the download.
+        _trayIcon.OnCheckUpdates = () => _ = CheckForUpdatesAsync(showResult: true);
+        if (e.Args.Any(a => a == "--check-update"))
+        {
+            // Self-test: check immediately, leave a machine-readable verdict
+            // next to the settings, then quit. Lets a human verify the real
+            // HTTP path without clicking through the UI.
+            _ = Task.Run(async () =>
+            {
+                var result = await CheckForUpdatesAsync(showResult: false);
+                var verdict = $"attempted={UpdateCheckAttempted}\n" +
+                    $"available={result.Available}\nchecked={result.Checked}\n" +
+                    $"version={result.Version}\nurl={result.DownloadUrl}\n";
+                var path = System.IO.Path.Combine(
+                    SettingsStore.ResolveDirectory(), "update-selftest.txt");
+                try
+                {
+                    System.IO.Directory.CreateDirectory(SettingsStore.ResolveDirectory());
+                    System.IO.File.WriteAllText(path, verdict);
+                }
+                catch (Exception ex) { Log.Warn($"update self-test write failed: {ex.Message}"); }
+                Log.Info($"update check: {verdict.Replace('\n', ' ')}");
+                _ = Dispatcher.InvokeAsync(() => Shutdown());
+            });
+        }
+        else if (!e.Args.Any(a => a == "--shot"))
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(8));
+                await CheckForUpdatesAsync(showResult: false);
+            });
+        }
+    }
+
+    /// Last result, so the About page can show it without another request.
+    public static Services.UpdateInfo LastUpdateResult { get; private set; } = Services.UpdateInfo.None;
+
+    /// False until the first check runs, so "never checked" is not confused
+    /// with "checked and failed" on the About page.
+    public static bool UpdateCheckAttempted { get; private set; }
+
+    /// Checks GitHub for a newer release. With showResult=false only a new
+    /// version that has not been announced yet produces a tray balloon;
+    /// with true the About page also gets a visible result.
+    public static async Task<Services.UpdateInfo> CheckForUpdatesAsync(bool showResult)
+    {
+        UpdateCheckAttempted = true;
+        var result = await Services.UpdateChecker.CheckAsync(Brand.Version);
+        LastUpdateResult = result;
+        var app = Current as App;
+        if (app is null) return result;
+
+        // The scheduled check resumes on a pool thread; WPF and the tray icon
+        // both need the UI thread.
+        await app.Dispatcher.InvokeAsync(() =>
+        {
+            if (result.Available && SettingsStore.GetString(NotifiedUpdateKey) != result.Version)
+            {
+                app._trayIcon?.Notify(
+                    L10n.UpdateBalloonTitle,
+                    string.Format(L10n.UpdateBalloonText, result.Version));
+                SettingsStore.Set(NotifiedUpdateKey, result.Version);
+            }
+            if (showResult) MichaelClip.Views.Views.RefreshUpdateRow();
+        });
+        return result;
     }
 
     // ---- Paste card context menu / share handlers (DataTemplate in App.xaml) ----

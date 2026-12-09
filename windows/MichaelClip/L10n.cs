@@ -296,8 +296,22 @@ public static class L10n
         "Include at least one of Ctrl, Alt, Shift or Command",
         "至少包含 Ctrl、Alt、Shift 或 Command 之一");
 
-    // About
+    // About / updates
     public static string AboutText => T(
         $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}",
         $"{Brand.AppName} {Brand.Version} ({Brand.Revision})\n{Brand.Copyright}");
+    public static string Quit => T("Quit", "退出");
+    public static string CheckUpdates => T("Check for updates", "检查更新");
+    public static string UpdateNotChecked => T("Not checked yet", "尚未检查更新");
+    public static string UpdateChecking => T("Checking…", "正在检查…");
+    public static string UpdateUpToDate => T("You're up to date", "已是最新版本");
+    public static string UpdateAvailable => T("New version available", "发现新版本");
+    public static string UpdateDownload => T("Download", "前往下载");
+    public static string UpdateCheckFailed => T(
+        "Could not check (offline?). Open the releases page to see if there is a newer build.",
+        "检查失败（可能离线）。可打开发布页查看是否有新版本。");
+    public static string UpdateBalloonTitle => T("Update available", "发现新版本");
+    public static string UpdateBalloonText => T(
+        "New version {0} is available. Open About to download.",
+        "新版本 {0} 已发布，打开「关于」页下载。");
 }

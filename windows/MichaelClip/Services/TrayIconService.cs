@@ -19,6 +19,9 @@ public sealed class TrayIconService : IDisposable
 {
     private System.Windows.Forms.NotifyIcon? icon;
 
+    /// Set by App so the tray menu can start an update check on demand.
+    public Action? OnCheckUpdates { get; set; }
+
     public void Show()
     {
         if (icon is not null) return;
@@ -31,9 +34,10 @@ public sealed class TrayIconService : IDisposable
         };
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("显示主窗口", null, (_, _) => ShowMainWindow());
+        menu.Items.Add(L10n.ShowMain, null, (_, _) => ShowMainWindow());
+        menu.Items.Add(L10n.CheckUpdates, null, (_, _) => OnCheckUpdates?.Invoke());
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("退出", null, (_, _) => Application.Current.Shutdown());
+        menu.Items.Add(L10n.Quit, null, (_, _) => Application.Current.Shutdown());
         notify.ContextMenuStrip = menu;
 
         // Double-clicking the icon is the familiar way back to a window that
@@ -47,6 +51,22 @@ public sealed class TrayIconService : IDisposable
     private static void ShowMainWindow()
     {
         ShortcutActions.Shared.ShowMain();
+    }
+
+    /// Non-modal hint. The app is a background tool, so a dialog box at
+    /// startup would be intrusive; a balloon can be ignored safely.
+    public void Notify(string title, string text)
+    {
+        if (icon is null) return;
+        try
+        {
+            icon.ShowBalloonTip(10000, title, text,
+                System.Windows.Forms.ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"tray balloon failed: {ex.Message}");
+        }
     }
 
     /// The real app icon, embedded as a WPF resource. Falls back to the

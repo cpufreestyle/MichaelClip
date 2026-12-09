@@ -4,7 +4,7 @@ namespace MichaelClip;
 public static class Brand
 {
     public const string AppName = "MichaelClip";
-    public const string Version = "2.2.1";
+    public const string Version = "2.2.2";
     public const string Revision = "2544";
     public const string Author = "Michaelqiu";
     public const string BundleId = "com.michaelqiu.clip.windows";
