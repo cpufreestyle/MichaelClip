@@ -21,12 +21,44 @@ public sealed class PairingCode
     private DateTime rotatedAtUtc = DateTime.MinValue;
     private int failedAttempts;
     private DateTime lockedUntilUtc = DateTime.MinValue;
+    /// Peers this device trusts. Persisted, because the automatic token
+    /// recovery checks against this list and it used to live only in memory:
+    /// a restart forgot every peer and recovery had nothing to authorize.
+    private readonly HashSet<string> trusted = new();
+    private const string TrustedKey = "mc.trustedPeers";
 
     public record VerifyResult(bool Valid, string? Reason);
 
     private PairingCode()
     {
+        RestoreTrusted();
         Rotate();
+    }
+
+    private void RestoreTrusted()
+    {
+        var raw = SettingsStore.GetString(TrustedKey);
+        if (string.IsNullOrEmpty(raw)) return;
+        foreach (var id in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+ {
+            var trimmed = id.Trim();
+            if (trimmed.Length > 0) trusted.Add(trimmed);
+        }
+    }
+
+    private void PersistTrusted()
+    {
+        lock (gate)
+        {
+            SettingsStore.Set(TrustedKey, string.Join("\n", trusted.OrderBy(x => x)));
+        }
+    }
+
+    /// Whether this device already trusts the peer.
+    public bool IsTrusted(string peerId)
+    {
+        if (string.IsNullOrEmpty(peerId)) return false;
+        lock (gate) return trusted.Contains(peerId);
     }
 
     public string Current
@@ -99,7 +131,9 @@ public sealed class PairingCode
         lock (gate)
         {
             failedAttempts = 0;
+            if (!string.IsNullOrEmpty(peerId)) trusted.Add(peerId);
         }
+        PersistTrusted();
         Log.Info($"trust granted to {peerId}");
     }
 

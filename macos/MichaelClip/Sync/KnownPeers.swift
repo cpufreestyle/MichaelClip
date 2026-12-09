@@ -42,13 +42,47 @@ enum KnownPeers {
     }
 
     /// Stores (or clears) the token a peer issued us at pairing time.
-    static func savePeerToken(host: String, port: Int, token: String) {
-        guard let idx = all.firstIndex(where: { $0.host == host && $0.port == port }) else { return }
+    static func savePeerToken(host: String, port: Int, token: String,
+                              peerAppInstanceId: String = "") {
+        let rows = all
+        // Prefer the row that identifies the peer, so the token lands on the
+        // same row the relay later pushes through. Matching on address alone
+        // put it on whichever row came first, which for a machine paired
+        // twice was the one without a token.
+        let idx: Int?
+        if !peerAppInstanceId.isEmpty,
+           let byId = rows.firstIndex(where: {
+               $0.deviceId == peerAppInstanceId || $0.appInstanceId == peerAppInstanceId
+           }) {
+            idx = byId
+        } else {
+            idx = rows.firstIndex(where: {
+                $0.host == host && $0.port == port && $0.peerToken?.isEmpty != false
+            }) ?? rows.firstIndex(where: { $0.host == host && $0.port == port })
+        }
+        guard let idx else { return }
         var list = all
         list[idx].peerToken = token.isEmpty ? nil : token
+        // Record the identity alongside the token, so a later lookup by
+        // address can find the token even if the address changed.
+        if !peerAppInstanceId.isEmpty {
+            if list[idx].deviceId != peerAppInstanceId {
+                list[idx].deviceId = peerAppInstanceId
+            }
+            list[idx].appInstanceId = peerAppInstanceId
+        }
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+
+    /// The app instance id recorded for a peer at this address.
+    static func appInstanceId(at host: String) -> String {
+        let rows = all.filter { $0.host == host }
+        for row in rows where !row.appInstanceId.isEmpty {
+            return row.appInstanceId
+        }
+        return rows.first?.deviceId ?? ""
     }
 
     /// Corrects the app instance id stored for a peer found at host:port.

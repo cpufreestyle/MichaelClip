@@ -51,6 +51,56 @@ public final class SyncClient {
      * relay to everyone except that origin.
      */
     public static boolean pushPaste(String host, int port, PasteData data, String originId) {
+        return pushPaste(host, port, data, originId, null);
+    }
+
+    /**
+     * Asks the peer for the token it issued us, and stores it.
+     *
+     * The peer answers only when it still trusts this device, so this is the
+     * recovery path for a peer that lost its copy of the token: no pairing
+     * code is needed.
+     */
+    private static String refreshToken(String host, int port) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL("http://" + host + ":" + port + "/sync/token");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
+            conn.setRequestProperty("X-MC-Origin", DeviceIdentity.appInstanceId());
+            byte[] payload = ("{\"appInstanceId\":\""
+                    + DeviceIdentity.appInstanceId() + "\"}").getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(payload.length);
+            OutputStream os = conn.getOutputStream();
+            os.write(payload);
+            os.flush();
+            os.close();
+            int code = conn.getResponseCode();
+            if (code != 200) return null;
+            java.io.InputStream in = conn.getInputStream();
+            byte[] body = in.readAllBytes();
+            in.close();
+            JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
+            String token = o.optString("token", "");
+            if (token.isEmpty()) return null;
+            KnownPeers.saveToken(AppContext.get(), host, port, token);
+            Log.i(TAG, "refreshed the token for " + host + ":" + port);
+            return token;
+        } catch (Exception e) {
+            Log.w(TAG, "token refresh failed", e);
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static boolean pushPaste(String host, int port, PasteData data,
+                                      String originId, String tokenOverride) {
         HttpURLConnection conn = null;
         try {
             JSONObject o = new JSONObject();
@@ -91,7 +141,8 @@ public final class SyncClient {
             conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
             conn.setRequestProperty("X-MC-Origin",
                     originId == null ? DeviceIdentity.appInstanceId() : originId);
-            String token = KnownPeers.tokenFor(AppContext.get(), host, port);
+            String token = tokenOverride != null ? tokenOverride
+                    : KnownPeers.tokenFor(AppContext.get(), host, port);
             if (token != null && !token.isEmpty()) {
                 conn.setRequestProperty("X-MC-Token", token);
             }
@@ -105,8 +156,18 @@ public final class SyncClient {
             int code = conn.getResponseCode();
             Log.i(TAG, "push to " + host + ":" + port + " -> HTTP " + code);
             if (code == 403) {
-                // The peer has no token for us: the pairing predates the token
-                // exchange, or its store was cleared. Only a re-pair fixes it.
+                // The peer's storage was reset or the app was reinstalled, so
+                // the token it issued us is gone and it no longer recognizes
+                // it. Ask it for the token again — it hands the same one back
+                // when it still trusts us — and retry once.
+                String refreshed = refreshToken(host, port);
+                if (refreshed != null && refreshed.length() > 0) {
+                    conn.disconnect();
+                    return pushPaste(host, port, data, originId, refreshed);
+                }
+                // The peer has no token for us and cannot reissue it: the
+                // pairing predates the token exchange, or its store was
+                // cleared. Only a re-pair fixes it.
                 lastPushStatus = "not-paired";
             } else if (code != 200) {
                 lastPushStatus = "http-" + code;

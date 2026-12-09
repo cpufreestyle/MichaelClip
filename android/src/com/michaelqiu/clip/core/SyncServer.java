@@ -267,6 +267,29 @@ public final class SyncServer {
         t.start();
     }
 
+    /**
+     * POST /sync/token. Returns the token this device issued to a peer it
+     * already trusts, so a peer that lost it can recover on its own.
+     */
+    private HttpResponse handleTokenRequest(String body, String clientAppInstanceId) {
+        try {
+            JSONObject o = new JSONObject(body);
+            String peerId = o.optString("appInstanceId", "");
+            if (peerId.isEmpty()) peerId = clientAppInstanceId == null ? "" : clientAppInstanceId;
+            if (peerId.isEmpty() || !PairingCode.get().isTrusted(peerId)) {
+                Log.w(TAG, "token request refused for " + peerId);
+                return HttpResponse.forbidden("not paired");
+            }
+            String token = PeerTokens.issueIfNeeded(AppContext.get(), peerId);
+            JSONObject resp = new JSONObject();
+            resp.put("token", token);
+            return HttpResponse.ok(resp.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "token request failed", e);
+            return HttpResponse.badRequest("malformed token request");
+        }
+    }
+
     private HttpResponse handleTrust(String body, String clientAppInstanceId,
                                      String originHost) {
         try {
@@ -295,6 +318,12 @@ public final class SyncServer {
             }
             PairingCode.get().grant(peerId);
             Log.i(TAG, "trust granted to " + peerId);
+            // Hand the peer a token it must present on every later
+            // /sync/paste and /pull/paste call; that is what actually gates
+            // the sync data. Issued before the peer row is written, so the
+            // row can carry it: a row without the token makes every later
+            // push to this peer go out unauthenticated.
+            String token = PeerTokens.issueIfNeeded(AppContext.get(), peerId);
             // Record the peer so this device can push back. When the Mac
             // pairs by submitting our code, no row is created here, so the
             // relay has nothing to forward to and a copy made on the phone
@@ -302,11 +331,11 @@ public final class SyncServer {
             // corrects it when the peer advertises a different one.
             if (originHost != null && !originHost.isEmpty()) {
                 KnownPeers.record(AppContext.get(), peerId, originHost,
-                        DEFAULT_PORT, peerId, "");
+                        DEFAULT_PORT, peerId, token);
             }
             JSONObject resp = new JSONObject();
             try {
-                resp.put("token", PeerTokens.issue(AppContext.get(), peerId));
+                resp.put("token", token);
             } catch (Exception ignored) {}
             return HttpResponse.ok(resp.toString());
         } catch (Exception e) {
@@ -373,6 +402,14 @@ public final class SyncServer {
         }
         if ("POST".equals(method) && "/sync/trust".equals(path)) {
             return handleTrust(body, clientAppInstanceId, originHost);
+        }
+        if ("POST".equals(method) && "/sync/token".equals(path)) {
+            // A peer that lost the token this device issued it (its storage
+            // was reset, or the app was reinstalled) can ask for it again.
+            // Only a peer this device already trusts is answered, and the
+            // token is not rotated: the peer that still holds it would be
+            // locked out.
+            return handleTokenRequest(body, clientAppInstanceId);
         }
         if ("POST".equals(method) && "/sync/paste".equals(path)) {
             try {

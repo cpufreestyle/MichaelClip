@@ -36,6 +36,21 @@ enum PeerTokens {
         return token
     }
 
+    /// The token a peer id must present, issued only if it has none yet.
+    ///
+    /// A repeated pairing must not rotate the token: the peer that asks to
+    /// be trusted is handed the token, but the other side — the device that
+    /// submitted the pairing code — keeps the token it was given earlier
+    /// and never learns about the new one. Rotating here invalidated that
+    /// side's token, and its next push was answered with 403 until the
+    /// pairing was repeated from the other direction. Keeping the token
+    /// stable means both sides hold the same one.
+    static func issueIfNeeded(for peerId: String) -> String {
+        guard !peerId.isEmpty else { return "" }
+        if let existing = store[peerId], !existing.isEmpty { return existing }
+        return issue(for: peerId)
+    }
+
     /// Revokes access when a device is unpaired on the devices screen.
     static func revoke(for peerId: String) {
         var current = store

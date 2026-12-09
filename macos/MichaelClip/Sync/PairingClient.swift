@@ -93,7 +93,6 @@ final class PairingClient: ObservableObject {
             if let resp = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 peerToken = resp["token"] as? String
             }
-            KnownPeers.savePeerToken(host: host, port: port, token: peerToken ?? "")
             status = "Trusted"
             lastError = nil
             // Remember the address so this peer stays reachable when discovery
@@ -112,8 +111,19 @@ final class PairingClient: ObservableObject {
                 deviceName: host,
                 host: host,
                 port: port,
-                appInstanceId: peerAppInstanceId.isEmpty ? host : peerAppInstanceId
+                appInstanceId: peerAppInstanceId.isEmpty ? host : peerAppInstanceId,
+                // The token has to go in with the row. Saving it in a
+                // separate step before this call wrote it to the row that
+                // matched the address first, and this call then replaced
+                // that row with one carrying no token at all — so the
+                // pairing succeeded and the very next push was rejected
+                // with 403.
+                peerToken: (peerToken?.isEmpty == false) ? peerToken : nil
             ))
+            // Also store it on any other row for the same host, so a peer
+            // that is stored twice keeps a token on both.
+            KnownPeers.savePeerToken(host: host, port: port, token: peerToken ?? "",
+                                     peerAppInstanceId: peerAppInstanceId)
         } else {
             status = "Rejected"
             lastError = "HTTP " + String(http.statusCode) + " " + body

@@ -122,12 +122,66 @@ public static class SyncClient
 
             var response = await Http.SendAsync(request);
             Log.Info($"push to {host}:{port} -> HTTP {(int)response.StatusCode}");
+            if ((int)response.StatusCode == 403)
+            {
+                // The peer's storage was reset or the app was reinstalled, so
+                // the token it issued us is gone and it no longer recognizes
+                // it. Ask it for the token again — it hands the same one back
+                // when it still trusts us — and retry once.
+                var refreshed = await RefreshToken(host, port);
+                if (!string.IsNullOrEmpty(refreshed))
+                {
+                    request.Headers.Remove("X-MC-Token");
+                    request.Headers.Add("X-MC-Token", refreshed);
+                    var retry = await Http.SendAsync(request);
+                    Log.Info($"push retry to {host}:{port} -> HTTP {(int)retry.StatusCode}");
+                    return new PushOutcome(retry.IsSuccessStatusCode, (int)retry.StatusCode);
+                }
+            }
             return new PushOutcome(response.IsSuccessStatusCode, (int)response.StatusCode);
         }
         catch (Exception ex)
         {
             Log.Warn($"push failed: {ex.Message}");
             return new PushOutcome(false, 0);
+        }
+    }
+
+    /// Asks the peer for the token it issued us, and stores it.
+    ///
+    /// The peer answers only when it still trusts this device, so this is the
+    /// recovery path for a peer that lost its copy of the token: no pairing
+    /// code is needed.
+    public static async Task<string?> RefreshToken(string host, int port)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post, $"http://{host}:{port}/sync/token")
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { appInstanceId = DeviceIdentity.AppInstanceId }),
+                    Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("X-MC-Origin", DeviceIdentity.AppInstanceId);
+            request.Headers.Add("appInstanceId", DeviceIdentity.AppInstanceId);
+
+            var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode) return null;
+            var text = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(text);
+            var token = doc.RootElement.TryGetProperty("token", out var t)
+                ? t.GetString() ?? ""
+                : "";
+            if (string.IsNullOrEmpty(token)) return null;
+            KnownPeers.SavePeerToken(host, port, token, KnownPeers.AppInstanceIdAt(host));
+            Log.Info($"refreshed the token for {host}:{port}");
+            return token;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"token refresh for {host}:{port} failed: {ex.Message}");
+            return null;
         }
     }
 

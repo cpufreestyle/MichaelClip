@@ -81,7 +81,7 @@ public sealed class PairingClient
                 var peerToken = JsonDocument.Parse(text).RootElement
                     .TryGetProperty("token", out var t) ? t.GetString() ?? "" : "";
 
-                KnownPeers.SavePeerToken(host, port, peerToken);
+                KnownPeers.SavePeerToken(host, port, peerToken, peerAppInstanceId);
                 Status = "Trusted";
                 LastError = null;
                 LastFailure = TrustFailure.None;

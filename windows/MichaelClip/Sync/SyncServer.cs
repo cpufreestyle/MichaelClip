@@ -189,6 +189,14 @@ public sealed class SyncServer : IDisposable
             case "POST" when path == "/sync/trust":
                 return HandleTrust(body, clientAppId);
 
+            // A peer that lost the token this device issued it (its storage
+            // was reset, or the app was reinstalled) can ask for it again.
+            // Only a peer this device already trusts is answered, and the
+            // token is not rotated: the peer that still holds it would be
+            // locked out.
+            case "POST" when path == "/sync/token":
+                return HandleTokenRequest(body, clientAppId);
+
             case "POST" when path == "/sync/paste":
                 return HandlePaste(body, originId, peerHost);
 
@@ -231,6 +239,33 @@ public sealed class SyncServer : IDisposable
             }
         }
         return false;
+    }
+
+    /// POST /sync/token. Returns the token this device issued to a peer it
+    /// already trusts, so a peer that lost it can recover on its own.
+    private static (int, string) HandleTokenRequest(string body, string clientAppId)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var peerId = root.TryGetProperty("appInstanceId", out var a)
+                ? a.GetString() ?? ""
+                : "";
+            if (string.IsNullOrEmpty(peerId)) peerId = clientAppId;
+            if (string.IsNullOrEmpty(peerId) || !PairingCode.Shared.IsTrusted(peerId))
+            {
+                Log.Warn($"token request refused for {peerId}");
+                return (403, """{"error":"not paired"}""");
+            }
+            var token = PeerTokens.IssueIfNeeded(peerId);
+            return (200, JsonSerializer.Serialize(new { token }));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"token request failed: {ex.Message}");
+            return (400, """{"error":"malformed token request"}""");
+        }
     }
 
     /// POST /sync/trust. Validates the pairing code the peer read off this
@@ -277,7 +312,7 @@ public sealed class SyncServer : IDisposable
             }
 
             PairingCode.Shared.Grant(peerId);
-            var token = PeerTokens.Issue(peerId);
+            var token = PeerTokens.IssueIfNeeded(peerId);
             return (200, JsonSerializer.Serialize(new { token }));
         }
         catch (Exception ex)

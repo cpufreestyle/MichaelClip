@@ -17,6 +17,7 @@ import java.security.SecureRandom;
 public final class PairingCode {
     private static final String TAG = "PairingCode";
     private static final int CODE_LENGTH = 6;
+    private static final String TRUST_PREFS = "michaelclip.trusted";
 
     private static PairingCode instance;
 
@@ -32,6 +33,47 @@ public final class PairingCode {
     private long lockedUntil = 0;
 
     private PairingCode() {}
+
+    /**
+     * Loads the trust records from disk. They used to live only in memory,
+     * so a restart forgot every peer and the automatic token recovery had
+     * nothing to authorize against.
+     */
+    private void loadTrusted(android.content.Context c) {
+        if (c == null) return;
+        try {
+            String raw = c.getSharedPreferences(TRUST_PREFS, android.content.Context.MODE_PRIVATE)
+                    .getString("peers", "");
+            if (raw == null || raw.isEmpty()) return;
+            for (String id : raw.split("\n")) {
+                if (!id.isEmpty()) trusted.add(id);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "could not load trusted peers", e);
+        }
+    }
+
+    private void saveTrusted(android.content.Context c) {
+        if (c == null) return;
+        try {
+            StringBuilder sb = new StringBuilder();
+            synchronized (trusted) {
+                for (String id : trusted) {
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(id);
+                }
+            }
+            c.getSharedPreferences(TRUST_PREFS, android.content.Context.MODE_PRIVATE)
+                    .edit().putString("peers", sb.toString()).apply();
+        } catch (Exception e) {
+            Log.w(TAG, "could not save trusted peers", e);
+        }
+    }
+
+    /** Loads the persisted trust records. Call once the app context exists. */
+    public void restore(android.content.Context c) {
+        loadTrusted(c);
+    }
 
     public static synchronized PairingCode get() {
         if (instance == null) {
@@ -99,6 +141,7 @@ public final class PairingCode {
         if (deviceId != null && !deviceId.isEmpty()) {
             trusted.add(deviceId);
             Log.i(TAG, "trusted " + deviceId);
+            saveTrusted(AppContext.get());
         }
     }
 

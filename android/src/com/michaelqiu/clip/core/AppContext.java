@@ -20,6 +20,10 @@ public final class AppContext extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        // The trust records used to live only in memory, so a restart forgot
+        // every peer and the automatic token recovery had nothing to check
+        // against.
+        PairingCode.get().restore(this);
     }
 
     /** The application context, or null before onCreate has run. */

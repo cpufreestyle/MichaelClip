@@ -67,14 +67,37 @@ public static class KnownPeers
     }
 
     /// Stores (or clears) the token a peer issued us at pairing time.
-    public static void SavePeerToken(string host, int port, string token)
+    public static void SavePeerToken(string host, int port, string token,
+                                     string peerAppInstanceId = "")
     {
         lock (Gate)
         {
             var list = Load();
-            var idx = list.FindIndex(p => p.Host == host && p.Port == port);
+            // Prefer the row that identifies the peer, so the token lands on
+            // the same row the relay later pushes through. Matching on
+            // address alone put it on whichever row came first, which for a
+            // machine paired twice was the one without a token.
+            int idx = -1;
+            if (!string.IsNullOrEmpty(peerAppInstanceId))
+            {
+                idx = list.FindIndex(p =>
+                    p.DeviceId == peerAppInstanceId || p.AppInstanceId == peerAppInstanceId);
+            }
+            if (idx < 0)
+            {
+                idx = list.FindIndex(p =>
+                    p.Host == host && p.Port == port && string.IsNullOrEmpty(p.PeerToken));
+                if (idx < 0) idx = list.FindIndex(p => p.Host == host && p.Port == port);
+            }
             if (idx < 0) return;
             list[idx].PeerToken = string.IsNullOrEmpty(token) ? null : token;
+            // Record the identity alongside the token, so a later lookup by
+            // address can find the token even if the address changed.
+            if (!string.IsNullOrEmpty(peerAppInstanceId))
+            {
+                list[idx].DeviceId = peerAppInstanceId;
+                list[idx].AppInstanceId = peerAppInstanceId;
+            }
             Save(list);
         }
     }
@@ -144,7 +167,34 @@ public static class KnownPeers
 
     public static string? TokenFor(string host, int port)
     {
-        var peer = All.FirstOrDefault(p => p.Host == host && p.Port == port);
-        return peer is { PeerToken: { } t } && !string.IsNullOrEmpty(t) ? t : null;
+        var peers = All;
+        // A row for this address that actually carries a token. Taking the
+        // first row by address and giving up when it has no token was the
+        // bug: the same machine can be stored twice (once before peer tokens
+        // existed, once after) and the row without a token comes first, so
+        // the request went out without one and the peer answered 403. The
+        // pushes that did work were the ones to a host with a single row
+        // carrying a token, which is why the symptom looked intermittent.
+        var peer = peers.FirstOrDefault(p =>
+            p.Host == host && p.Port == port && !string.IsNullOrEmpty(p.PeerToken));
+        if (peer is { PeerToken: { } t } && !string.IsNullOrEmpty(t)) return t;
+
+        // Same host, different recorded port: the peer moved or the row was
+        // written with an ephemeral port.
+        peer = peers.FirstOrDefault(p =>
+            p.Host == host && !string.IsNullOrEmpty(p.PeerToken));
+        if (peer is { PeerToken: { } t2 } && !string.IsNullOrEmpty(t2)) return t2;
+        return null;
     }
+    /// The app instance id recorded for a peer at this address.
+    public static string AppInstanceIdAt(string host)
+    {
+        var rows = All.Where(p => p.Host == host).ToList();
+        foreach (var row in rows)
+        {
+            if (!string.IsNullOrEmpty(row.AppInstanceId)) return row.AppInstanceId;
+        }
+        return rows.FirstOrDefault()?.DeviceId ?? "";
+    }
+
 }

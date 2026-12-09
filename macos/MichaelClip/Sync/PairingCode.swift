@@ -25,6 +25,9 @@ final class PairingCode: ObservableObject {
     /// deviceId of every peer this device has trusted.
     private var trusted = Set<String>()
 
+    /// Where the trust records are kept between runs.
+    private static let trustedKey = "mc.trustedPeers"
+
     private init() {
         rotate()
     }
@@ -69,6 +72,23 @@ final class PairingCode: ObservableObject {
         trusted.contains(deviceId)
     }
 
+    /// Loads the persisted trust records.
+    ///
+    /// They used to live only in memory, so a restart forgot every peer and
+    /// the automatic token recovery had nothing to authorize against.
+    func restoreTrusted() {
+        guard let raw = UserDefaults.standard.string(forKey: Self.trustedKey) else { return }
+        for id in raw.split(separator: "\n") {
+            let trimmed = id.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty { trusted.insert(trimmed) }
+        }
+    }
+
+    private func persistTrusted() {
+        let raw = trusted.sorted().joined(separator: "\n")
+        UserDefaults.standard.set(raw, forKey: Self.trustedKey)
+    }
+
     /// Six digits, zero padded. Peers send the code as a JSON number, which
     /// drops a leading zero, so a code like 050222 arrived as "50222" and
     /// never matched. Normalising here fixes every client at once.
@@ -82,6 +102,8 @@ final class PairingCode: ObservableObject {
     func grant(_ deviceId: String) {
         guard !deviceId.isEmpty else { return }
         trusted.insert(deviceId)
+
+        persistTrusted()
         NSLog("MichaelClip: trusted \(deviceId)")
     }
 

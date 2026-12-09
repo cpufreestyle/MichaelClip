@@ -261,6 +261,14 @@ final class SyncServer: ObservableObject {
             return handleTrust(body: body, clientAppInstanceId: clientAppInstanceId,
                                peerHost: peerHost)
 
+        // A peer that lost the token this device issued it (its storage was
+        // reset, or the app was reinstalled) can ask for it again. The
+        // request carries the peer's own app instance id, and only a peer
+        // this device already trusts is answered. The token is not rotated:
+        // the peer that still holds it would be locked out.
+        case ("POST", "/sync/token"):
+            return handleTokenRequest(body: body, clientAppInstanceId: clientAppInstanceId)
+
         case ("POST", "/sync/paste"):
             if let data = body.data(using: .utf8),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -315,14 +323,47 @@ final class SyncServer: ObservableObject {
         // submitting our code, this is the only row that gets created, and
         // without it PasteRelay has no target: a copy made here never reaches
         // the phone even though the phone can still send to us.
+        // Hand the peer a token it must present on every later /sync/paste
+        // and /pull/paste call; that is what actually gates the sync data.
+        let token = PeerTokens.issueIfNeeded(for: peerId)
         if !peerHost.isEmpty {
             KnownPeers.record(KnownPeers.Peer(deviceId: peerId,
                                               deviceName: peerId, host: peerHost, port: 13129,
-                                              appInstanceId: peerId, peerToken: nil))
+                                              appInstanceId: peerId,
+                                              // The token we hand out above is
+                                              // the one this peer must
+                                              // present to us. Storing it
+                                              // here means the row keeps
+                                              // working as the peer's
+                                              // identity, instead of being
+                                              // replaced by a tokenless one
+                                              // the next time the address
+                                              // is refreshed.
+                                              peerToken: token))
         }
-        // Hand the peer a token it must present on every later /sync/paste
-        // and /pull/paste call; that is what actually gates the sync data.
-        let token = PeerTokens.issue(for: peerId)
+        return ok(try? JSONEncoder().encode(["token": token]))
+    }
+
+    /// POST /sync/token. Returns the token this device issued to a peer it
+    /// already trusts, so a peer that lost it can recover on its own.
+    ///
+    /// The peer's app instance id identifies it. Answering only for a peer
+    /// this device already trusts keeps the route from handing the token to
+    /// anyone who asks.
+    private func handleTokenRequest(body: String, clientAppInstanceId: String) -> (String, Data) {
+        guard
+            let data = body.data(using: .utf8),
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return ("400 Bad Request", Data("{\"error\":\"malformed token request\"}".utf8))
+        }
+        var peerId = json["appInstanceId"] as? String ?? ""
+        if peerId.isEmpty { peerId = clientAppInstanceId }
+        guard !peerId.isEmpty, PairingCode.shared.isTrusted(peerId) else {
+            NSLog("MichaelClip: token request refused for \(peerId)")
+            return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
+        }
+        let token = PeerTokens.issueIfNeeded(for: peerId)
         return ok(try? JSONEncoder().encode(["token": token]))
     }
 

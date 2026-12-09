@@ -64,6 +64,29 @@ public final class KnownPeers {
         save(c, merged);
     }
 
+    /**
+     * Stores the token a peer gave us for requests to host:port.
+     *
+     * The row that carries the token is the one the push looks up, so the
+     * token has to land on the row that matches the address — including a
+     * row that has none yet, which is the case after the peer reissues it.
+     */
+    public static void saveToken(Context c, String host, int port, String token) {
+        if (token == null || token.isEmpty()) return;
+        java.util.List<Peer> peers = all(c);
+        for (int i = 0; i < peers.size(); i++) {
+            Peer p = peers.get(i);
+            if (p.host.equals(host) && p.port == port) {
+                // Peer is immutable, so the row is rebuilt. merge() keeps the
+                // identity and the token when the new one is empty.
+                peers.set(i, new Peer(p.deviceId, p.host, p.port,
+                        p.appInstanceId, token));
+                save(c, peers);
+                return;
+            }
+        }
+    }
+
     /** The token a peer gave us, for requests to host:port. Null when unknown. */
     public static String tokenFor(Context c, String host, int port) {
         for (Peer p : all(c)) {
