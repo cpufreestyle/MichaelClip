@@ -111,6 +111,9 @@ struct ContentView: View {
         }
         .tint(Color.important(scheme))
         .onOpenURL(perform: handleURL)
+        // The trust records have to survive a restart, otherwise a peer that
+        // lost its token cannot recover on its own.
+        .task { PairingCode.shared.restoreTrusted() }
         // Record the clipboard as seen so a later check can tell what changed.
         .task { IOSPasteboardService.shared.startListening() }
         // Stop polling in the background: iOS restricts pasteboard reads

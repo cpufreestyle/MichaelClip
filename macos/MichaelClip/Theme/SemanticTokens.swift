@@ -142,7 +142,7 @@ extension View {
     /// look they were designed against.
     @ViewBuilder
     func navigationGlass<S: Shape>(_ fallback: Color, in shape: S) -> some View {
-        if #available(macOS 26.0, iOS 26.0, *) {
+        if #available(macOS 26.0, iOS 26.0, watchOS 26.0, *) {
             self.glassEffect(.regular, in: shape)
         } else {
             self.background(fallback, in: shape)
