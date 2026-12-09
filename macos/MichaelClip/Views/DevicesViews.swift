@@ -331,6 +331,9 @@ struct ShareContentView: View {
 struct AboutContentView: View {
     let scheme: ColorScheme
     @StateObject private var theme = ThemeStore.shared
+    @Environment(\.openURL) private var openURL
+    @State private var update: UpdateInfo?
+    @State private var checking = false
 
     var body: some View {
         ScrollView {
@@ -354,9 +357,56 @@ struct AboutContentView: View {
                     .foregroundStyle(Color.onSurfaceVariant(scheme))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.xLarge)
+
+                updateSection
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.xLarge)
+        }
+    }
+
+    @ViewBuilder private var updateSection: some View {
+        VStack(spacing: Spacing.small) {
+            if let update {
+                Text(updateStatusText(update))
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(update.available
+                        ? Color.primary(scheme) : Color.onSurfaceVariant(scheme))
+            }
+            HStack(spacing: Spacing.small) {
+                Button(action: runCheck) {
+                    if checking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text(L10n.menuCheckUpdates)
+                    }
+                }
+                .disabled(checking)
+                if let update, update.available {
+                    Button(L10n.updateDownload) {
+                        if let url = URL(string: update.releaseUrl) {
+                            openURL(url)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.regular)
+        }
+        .padding(.top, Spacing.small)
+    }
+
+    private func updateStatusText(_ info: UpdateInfo) -> String {
+        if info.available { return L10n.updateFound(Brand.version, info.version) }
+        if info.checked { return L10n.updateLatest }
+        return L10n.updateFailed
+    }
+
+    private func runCheck() {
+        checking = true
+        Task { @MainActor in
+            update = await UpdateChecker.check()
+            checking = false
         }
     }
 }

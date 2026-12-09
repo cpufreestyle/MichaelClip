@@ -2202,3 +2202,56 @@ KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。
   关于页截图 `C:/Users/qm081/WorkBuddy/spaces/2026_11_30_15-57-40/about-update-final.png`。
 - 注意：GitHub API 未走代理时可达；用户环境的代理若拦截，检查会静默失败并显示
   「检查失败（可能离线）」，不影响主程序。
+
+---
+
+## 43. macOS 自动更新检查（2026-12-09，已完成并真机验证）
+
+§36 在 Windows 端做了更新检查，本次补齐 macOS 端（与 Windows 同一套逻辑：只检查、
+不自动覆盖运行中的 bundle；离线或代理错误一律静默，绝不把「没网」显示成坏掉）。
+
+**实现**：
+- `macos/MichaelClip/Services/UpdateChecker.swift`（新增）：`check(currentVersion:)`
+  异步调 `https://api.github.com/repos/cpufreestyle/MichaelClip/releases/latest`，
+  6s 超时、带 `User-Agent: MichaelClip-Updater`、`Accept: application/vnd.github+json`。
+  `parse` 为纯函数，从 `tag_name` / `html_url` / `assets` 取 `mac*.zip` 或 `mac*.dmg`
+  的 `browser_download_url`；`isNewer` 去 `v` 前缀、去 prerelease 后缀、补零后按元组比较，
+  格式非法一律不提示；`UpdateInfo.none`（失败）与 `.fresh`（成功但无更新）分开。
+  与 Windows 端唯一差异：资产筛选找 **mac** 包而非 win 包，且同时接受 zip / dmg。
+- `MainMenuManager.swift`：`checkUpdates()` 实现为原生 `NSAlert`——有新版本时给
+  「前往下载」（打开 release 页）、已是最新给版本号、失败给重试提示。
+- `Views/DevicesViews.swift`：`AboutContentView` 增加更新区（状态文本 +「检查更新」
+  按钮，发现新版本时再出「前往下载」）。**注意**：关于页在 iOS target 也编译，
+  所以用 SwiftUI `@Environment(\.openURL)` 打开链接，**不能用 `NSWorkspace`**（iOS 无此符号）。
+- `L10n.swift`：新增 `updateAvailable` / `updateFound(cur,latest)` / `updateDownload`
+  / `updateLatest` / `updateFailed` / `updateFailedHint` 中英双语。
+- `project.pbxproj`：把 `UpdateChecker.swift` 加进 MichaelClip（macOS）与
+  MichaelCliOS（iOS）两个 Sources 阶段。
+
+**一个既有坑（记录，未改）**：SwiftUI 的 `Settings` 场景会在 `applicationDidFinishLaunching`
+里 `MainMenuManager.build()` 赋值 `NSApp.mainMenu` **之后**再覆盖它，导致自定义菜单项
+（检查更新 / 显示主窗 / 粘贴等全部）在运行时其实看不到，只剩系统默认 app 菜单
+（About / Settings… / Services / Hide / Quit）。所以本次**把入口放在关于页**，绕开这个菜单
+失效问题，与 Windows 端一致；`checkUpdates()` 菜单实现保留，待将来修好 mainMenu 接管后即可复用。
+
+**验证**：
+- 逻辑自检 `docs/selftest-update.swift`：22 例全 PASS（版本比较 10 + 解析/资产/代理/缺 tag 12）。
+  跑法：`swiftc docs/selftest-update.swift macos/MichaelClip/Services/UpdateChecker.swift -o /tmp/run && /tmp/run`
+  （selftest 顶部 stub 了 `Brand`，仅因 `check()` 的默认参数引用它；`parse`/`isNewer` 不依赖）。
+- 真实网络：当前 `Brand.version=2.2.0`，线上最新 release 为 `v2.2.2`（仅含 win 包）
+  → `check()` 返回 `available=true, version=v2.2.2`，release 页 URL 正确，
+  download 为空（无 mac 资产，符合「missing mac asset tolerated」）。
+- 构建：macOS + iOS 两个 scheme 均 BUILD SUCCEEDED；`codesign --verify --deep --strict` 通过。
+- **真机界面实测**：新构建部署到 `~/Desktop/MichaelClip.app`（含 UpdateChecker 符号），
+  启动 → 侧栏「关于」→ 点「检查更新」→ 界面出现状态文本
+  「当前版本 2.2.0 → 最新版本 v2.2.2。是否前往下载页面？」并新增「前往下载」按钮。端到端通过。
+
+**未做 / 边界**：
+- 没有接 Sparkle 之类的自动下载安装；与 Windows 端一致，仅引导到 GitHub release 页。
+- iOS 端复用了同一 `UpdateChecker` 源码并编译通过，但 iOS 上「检查更新」入口目前只在共享
+  的关于页组件里，未单独在 iPhone 上跑 UI 验证。
+- 当前仓库 `Brand.version` 仍是 2.2.0（macOS 未随 Windows 的 2.2.2 抬版）；发布 macOS
+  新版本时再统一对齐版本号与 tag。
+
+**源码状态**：本轮改动（UpdateChecker.swift / MainMenuManager.swift / DevicesViews.swift /
+L10n.swift / project.pbxproj / docs/selftest-update.swift）已提交并推送 main。

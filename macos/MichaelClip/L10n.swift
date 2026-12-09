@@ -173,4 +173,15 @@ enum L10n {
     static var cliReadyDesc: String { tr("Run mclip in Terminal to copy, paste, or view history", "在终端运行 mclip 即可读写剪贴板或查看历史") }
 
     static var tagline: String { tr("Cross-device clipboard sync", "跨设备剪贴板同步工具") }
+
+    // Update checker
+    static var updateAvailable: String { tr("New Version Available", "发现新版本") }
+    static func updateFound(_ current: String, _ latest: String) -> String {
+        tr("Current \(current) → Latest \(latest). Open the release page to download?",
+           "当前版本 \(current) → 最新版本 \(latest)。是否前往下载页面？")
+    }
+    static var updateDownload: String { tr("Go to Download", "前往下载") }
+    static var updateLatest: String { tr("You are up to date", "已是最新版本") }
+    static var updateFailed: String { tr("Update check failed", "检查更新失败") }
+    static var updateFailedHint: String { tr("Please check your network connection and try again.", "请检查网络连接后重试。") }
 }

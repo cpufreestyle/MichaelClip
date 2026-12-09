@@ -69,7 +69,32 @@ final class MainMenuManager {
         WindowOpener.show("main")
     }
 
-    @MainActor @objc func checkUpdates() {}
+    @MainActor @objc func checkUpdates() {
+        Task { @MainActor in
+            let info = await UpdateChecker.check()
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "OK")
+            if info.available {
+                alert.messageText = L10n.updateAvailable
+                alert.informativeText = "\(L10n.updateFound(Brand.version, info.version))"
+                alert.addButton(withTitle: L10n.updateDownload)
+                let response = alert.runModal()
+                if response == .alertSecondButtonReturn,
+                   let url = URL(string: info.releaseUrl) {
+                    NSWorkspace.shared.open(url)
+                }
+            } else if info.checked {
+                alert.messageText = L10n.updateLatest
+                alert.informativeText = Brand.versionString
+                alert.runModal()
+            } else {
+                alert.messageText = L10n.updateFailed
+                alert.informativeText = L10n.updateFailedHint
+                alert.runModal()
+            }
+        }
+    }
     @MainActor @objc func quit() { NSApp.terminate(nil) }
     @MainActor @objc func showMain() { WindowOpener.show("main") }
     @MainActor @objc func showSearch() { WindowOpener.show("search") }
