@@ -270,11 +270,17 @@ final class SyncServer: ObservableObject {
             return handleTokenRequest(body: body, clientAppInstanceId: clientAppInstanceId)
 
         case ("POST", "/sync/paste"):
-            if let data = body.data(using: .utf8),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                PasteInbox.shared.accept(json, originId: originId,
-                                      originHost: peerHost, originPort: peerPort)
+            guard let data = body.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                // Answering "ok" to a body that never parsed told the sender its
+                // paste was stored while nothing was recorded or relayed. A peer
+                // has no way to tell that apart from success, and the copy is
+                // simply missing on this side.
+                return ("400 Bad Request", Data("{\"error\":\"malformed paste\"}".utf8))
             }
+            PasteInbox.shared.accept(json, originId: originId,
+                                     originHost: peerHost, originPort: peerPort)
             return ok(Data("\"ok\"".utf8))
 
         case ("POST", "/pull/paste"):

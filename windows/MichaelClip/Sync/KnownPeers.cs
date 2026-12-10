@@ -145,8 +145,14 @@ public static class KnownPeers
             {
                 list[idx].DeviceId = appInstanceId;
             }
-            // The push also proves where the peer is now.
-            if (list[idx].Host != host || list[idx].Port != port)
+            // The push also proves where the peer is now - unless it came from
+            // this machine. The app instance id in the payload is not
+            // authenticated (the credential is the token), so any local process
+            // holding a peer's token can claim to be that peer, and the row
+            // would be rewritten to 127.0.0.1. Every later push then hit our own
+            // server and the real device received nothing.
+            if (!host.StartsWith("127.") && host != "::1"
+                && (list[idx].Host != host || list[idx].Port != port))
             {
                 list[idx].Host = host;
                 list[idx].Port = port;

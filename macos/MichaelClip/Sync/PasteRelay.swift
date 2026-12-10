@@ -46,13 +46,36 @@ final class PasteRelay {
         let origin = originId.isEmpty ? item.appInstanceId : originId
         let own = DeviceIdentity.appInstanceId
         let local = Self.localAddresses()
+
+        // One delivery per machine, not per row. Pairing can leave several rows
+        // for the same address - one recorded by identity and one by address, or
+        // a device that re-paired after its address changed - and pushing per
+        // row delivered the same copy to that machine once for every row it had.
+        // Observed on the Windows box at 172.16.20.249, which carries a tokenless
+        // "单位" row and a paired row: one copy arrived six times.
+        // The row with a token wins, so collapsing rows never loses credentials.
+        var targets: [String: KnownPeers.Peer] = [:]
+        var order: [String] = []
+        for peer in peers
+        where !peer.host.isEmpty
+            && peer.appInstanceId != origin
+            && peer.appInstanceId != own
+            && peer.deviceId != own
+            && !local.contains(peer.host) {
+            let key = peer.host + ":" + String(peer.port)
+            guard let existing = targets[key] else {
+                targets[key] = peer
+                order.append(key)
+                continue
+            }
+            let existingHasToken = existing.peerToken?.isEmpty == false
+            let peerHasToken = peer.peerToken?.isEmpty == false
+            if peerHasToken && !existingHasToken { targets[key] = peer }
+        }
+
         Task { @MainActor in
-            for peer in peers
-            where !peer.host.isEmpty
-                && peer.appInstanceId != origin
-                && peer.appInstanceId != own
-                && peer.deviceId != own
-                && !local.contains(peer.host) {
+            for key in order {
+                guard let peer = targets[key] else { continue }
                 // A silent failure here is indistinguishable from "nothing
                 // happened" on the receiving device, so it is logged with the
                 // address and the reason, and shown on that device's card.

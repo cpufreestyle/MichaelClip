@@ -28,6 +28,13 @@ public final class PasteRelay {
                 // rows; they can only echo.
                 java.util.List<String> local = SyncServer.localAddresses();
                 String ownId = DeviceIdentity.appInstanceId();
+                // One delivery per machine, not per row: pairing can leave
+                // several rows for the same address, and pushing per row sent
+                // the same copy to that machine once for every row it had. A
+                // row carrying a token always wins over one without, so
+                // collapsing never loses the credentials needed to push.
+                java.util.LinkedHashMap<String, Peer> targets =
+                        new java.util.LinkedHashMap<String, Peer>();
                 for (Peer p : KnownPeers.all(c)) {
                     if (p.host == null || p.host.isEmpty()
                             || "127.0.0.1".equals(p.host)
@@ -45,6 +52,14 @@ public final class PasteRelay {
                             : p.appInstanceId.equals(origin)) {
                         continue;
                     }
+                    String key = p.host + ":" + p.port;
+                    Peer seen = targets.get(key);
+                    if (seen == null
+                            || (seen.peerToken.isEmpty() && !p.peerToken.isEmpty())) {
+                        targets.put(key, p);
+                    }
+                }
+                for (Peer p : targets.values()) {
                     SyncClient.pushPaste(p.host, p.port, item, origin);
                 }
             }

@@ -2501,3 +2501,71 @@ strings 命中 UpdateChecker/GitHub: 0
 本机没有 `dotnet`（`/usr/local/share/dotnet`、brew 均无）。可用的只有 Tuanjie 自带的
 SDK `8.0.100`，工程 TFM 是 `net8.0-windows`，跨平台构建需 `-p:EnableWindowsTargeting=true`
 且要联网取 Windows Desktop 运行时包。因此 Windows 侧新包目前只能在 Windows 上出。
+
+---
+
+## 47. 同主机重复行导致 Windows 收到 6 份 + 回环地址污染配对表（2026-12-10）
+
+### 47.1 定位过程（一次「假扮对端」的探测带来的意外收获）
+
+为验证 win→Mac 接收端，我从 `127.0.0.1` 用 Mac 签给单位/手机的入站凭证，
+以那两台的 `appInstanceId` 向 Mac POST 了 `/sync/paste`。Mac 回了 200 并存为
+`remote=true`，转发到手机也成功 —— 接收端本身没问题。
+
+**副作用**：`KnownPeers.adoptPeerAppInstanceId` 会用「入站请求的来源 IP」刷新对端
+host，于是手机行和 Windows 行的 host 被改成了 `127.0.0.1`。之后 Mac 的推送全部
+打到自己的 13129，两台设备一条都收不到。这既是我的探测方式带来的，也说明
+**任何本机进程只要持有某对端的 token，就能把该对端的地址改写成本机回环**
+（token 是凭证，payload 里的 id 不受校验）。
+
+已修：三端中 macOS 与 Windows 会覆盖 host，两处都加了「来源是回环地址就不覆盖已
+记录的非回环地址」的护栏；安卓的 `adoptPeerAppInstanceId` 本来就不动 host，无需改。
+配对表已手工修回 `172.16.20.134` / `172.16.20.249`。
+
+护栏实测：再次从 127.0.0.1 冒充手机身份推送，手机行 host 保持 `172.16.20.134`。
+
+### 47.2 Windows 收到 6 份的真因：按行推送 + 同主机多行
+
+单位那台 `.249` 上 `UNIT-TEST` 出现 **6 份 = 3 个不同 id × 每个 2 份**。
+逐条排除：单次 curl 只存 1 份（Windows 接收端不去重也没重复存储），
+所以是**发送端发了多次**。查 `mc.knownPeers`：
+
+```
+172.16.20.249  单位      NO-TOKEN
+172.16.20.249  6786D96C  token
+```
+
+`PasteRelay` 原先**按行**遍历，同一台机器有几行就推几次。macOS 与安卓的 relay
+现在都按 `host:port` 折叠成一次投递，且**带 token 的行优先保留**，折叠不会丢凭证。
+
+实测（折叠后）：Mac 复制一条 → 手机 `份数 1 / id 1`，单位(win) `份数 1 / id 1`。
+
+### 47.3 顺带修的协议卫生问题
+
+macOS `SyncServer` 的 `POST /sync/paste` 在 body 解析失败时仍返回 `200 "ok"`
+（`if let … { accept }` 后无条件 ok）。发送端把「没存下来」当成成功。现改为 400。
+这是我在测试中用 BSD `date +%s%3N` 生成非法 JSON 时撞出来的——当时误判成产品缺陷。
+
+### 47.4 Windows 侧仍未通的一段，以及为什么这里出不了包
+
+用第三方来源（手机身份）向 `.249` 推送 → **403 not paired**；用 Mac 自己来源 → 200。
+说明 `.249` 跑的 2.2.2 构建没有「按来源主机回退校验」这段逻辑，
+**手机复制的内容永远转发不到 Windows**。当前源码 `SyncServer.cs:222-231` 已含该回退，
+所以这是构建滞后，不是代码缺陷 —— 需要给 `.249` 换当前构建。
+
+在本机尝试跨平台发布失败：唯一可用 SDK 是 Tuanjie 自带的 `8.0.100`，其
+`Microsoft.NETCoreSdk.BundledVersions.props` 把 WindowsDesktop 引用包版本写死为
+`8.0.0-rtm.23504.7`（nuget 已下架，最近版本 8.0.0），`-p:TargetingPackVersion` /
+`RuntimeFrameworkVersion` 都覆盖不到它。结论：**Windows 包只能在 Windows 上出**，
+命令沿用 §41 那条 `dotnet publish -c Release -r win-x64 --self-contained true -o windows/publish`。
+
+### 47.5 当前四方向状态
+
+| 方向 | 状态 |
+|---|---|
+| Mac → 手机 | ✅ 实测各 1 份，快速连复制不丢不重 |
+| Mac → Windows(.249) | ✅ 实测 1 份（折叠前 2 份/每 id） |
+| Windows → Mac | ⚠️ Mac 接收端已验证可用；**待真机复制确认** .249 是否持有凭证 |
+| 手机 → Mac | ⚠️ 待真机快速连复制确认（新 APK 已装） |
+| 手机 → Windows | ❌ .249 旧构建 403，需换当前 Windows 构建 |
+| 图片类同步 | ❌ 未修：`could not pull …png from 172.16.20.247`，Mac 推图片时另一端拉不到字节 |

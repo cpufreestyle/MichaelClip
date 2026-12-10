@@ -114,7 +114,15 @@ enum KnownPeers {
         // left the row pointing at a port nothing listens on, so later
         // callbacks to that peer could never connect. The real port is
         // refreshed by discovery instead.
-        if list[idx].host != host {
+        //
+        // A loopback source is not proof of anything either. The payload's
+        // app instance id is not authenticated - the credential is the token -
+        // so any process on this machine that holds a peer's token can claim to
+        // *be* that peer, and the row would then be rewritten to 127.0.0.1.
+        // That is not where the peer lives: every later push aimed at it hit
+        // this machine's own server instead, and the real device stopped
+        // receiving anything. A stored non-loopback address is kept.
+        if list[idx].host != host, !host.hasPrefix("127."), host != "::1" {
             list[idx].host = host
         }
         if let data = try? JSONEncoder().encode(list) {
