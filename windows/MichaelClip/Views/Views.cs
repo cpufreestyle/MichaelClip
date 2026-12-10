@@ -670,6 +670,20 @@ internal static class Views
         AddRight(langRow, langCombo);
         root.Children.Add(langRow);
 
+        // Launch at startup: a Run-key entry the OS reads at sign-in. The
+        // checkbox reflects the actual registry state (not a stored pref) so
+        // it stays honest if the entry is added or removed out from under us.
+        var startupRow = SettingRow(L10n.LaunchAtStartup, L10n.TipLaunchAtStartup);
+        var startupToggle = new CheckBox
+        {
+            IsChecked = Services.StartupManager.IsEnabled(),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        startupToggle.Checked += (_, _) => Services.StartupManager.Enable();
+        startupToggle.Unchecked += (_, _) => Services.StartupManager.Disable();
+        AddRight(startupRow, startupToggle);
+        root.Children.Add(startupRow);
+
         var searchHeightRow = SettingRow(L10n.SearchWindowHeight);
         var searchHeight = SettingsStore.GetInt("searchWindowHeight", 332);
         var searchHeightSlider = new Slider

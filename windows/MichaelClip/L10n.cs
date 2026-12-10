@@ -176,6 +176,12 @@ public static class L10n
         "Fetch the page title when you copy a link so it is easier to recognize later (needs internet).",
         "复制网址时抓取网页标题，让记录更容易认出来（需要联网）。");
 
+    // Startup
+    public static string LaunchAtStartup => T("Launch at startup", "开机启动");
+    public static string TipLaunchAtStartup => T(
+        "Start MichaelClip automatically when you sign in to Windows, so clipboard sync is ready right away.",
+        "登录 Windows 时自动启动 MichaelClip，让剪贴板同步一开机就就绪。");
+
     // Pasteboard
     public static string PastePrimaryTypeOnly => T("Primary type only", "仅粘贴主类型");
     public static string TipPastePrimaryTypeOnly => T(
