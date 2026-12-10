@@ -65,6 +65,22 @@ public final class PeerTokens {
         p.edit().remove(peerId).apply();
     }
 
+    /**
+     * True when this device already issued a token to that peer. Tokens are
+     * only minted after a pairing code has been verified, so this is itself
+     * proof of a completed pairing. /sync/token accepts it as an alternative to
+     * the trust list: the two are stored separately and have been observed to
+     * disagree, and a peer that held a token but was missing from the trust
+     * list could then never recover after a storage reset on its own side.
+     */
+    public static synchronized boolean hasToken(Context c, String peerId) {
+        if (peerId == null || peerId.isEmpty()) return false;
+        SharedPreferences p = prefs(c);
+        if (p == null) return false;
+        String expected = p.getString(peerId, null);
+        return expected != null && !expected.isEmpty();
+    }
+
     public static synchronized boolean isValid(Context c, String peerId, String token) {
         SharedPreferences p = prefs(c);
         if (p == null) return false;

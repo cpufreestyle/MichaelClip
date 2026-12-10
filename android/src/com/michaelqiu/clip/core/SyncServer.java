@@ -276,7 +276,9 @@ public final class SyncServer {
             JSONObject o = new JSONObject(body);
             String peerId = o.optString("appInstanceId", "");
             if (peerId.isEmpty()) peerId = clientAppInstanceId == null ? "" : clientAppInstanceId;
-            if (peerId.isEmpty() || !PairingCode.get().isTrusted(peerId)) {
+            if (peerId.isEmpty()
+                    || (!PairingCode.get().isTrusted(peerId)
+                        && !PeerTokens.hasToken(AppContext.get(), peerId))) {
                 Log.w(TAG, "token request refused for " + peerId);
                 return HttpResponse.forbidden("not paired");
             }
@@ -319,19 +321,28 @@ public final class SyncServer {
             PairingCode.get().grant(peerId);
             Log.i(TAG, "trust granted to " + peerId);
             // Hand the peer a token it must present on every later
-            // /sync/paste and /pull/paste call; that is what actually gates
-            // the sync data. Issued before the peer row is written, so the
-            // row can carry it: a row without the token makes every later
-            // push to this peer go out unauthenticated.
+            // /sync/paste, /pull/paste and /pull/file call; that is what
+            // actually gates the sync data.
             String token = PeerTokens.issueIfNeeded(AppContext.get(), peerId);
             // Record the peer so this device can push back. When the Mac
             // pairs by submitting our code, no row is created here, so the
             // relay has nothing to forward to and a copy made on the phone
             // never reaches it. The port is this app's default; discovery
             // corrects it when the peer advertises a different one.
+            //
+            // The token minted above must NOT go into the row's peerToken.
+            // That field is the credential this device presents when it pushes
+            // *out*, and it is the value the *peer* issued to us - which we do
+            // not have at this point, because this peer paired by submitting
+            // our code, not ours. Storing our own issued token here overwrote
+            // the correct one whenever the peer had paired the other way
+            // first, and every later push and file pull from this device was
+            // then answered with 403 not paired. Peer.merge keeps an existing
+            // token when the new value is empty, so recording "" preserves a
+            // real credential instead of destroying it.
             if (originHost != null && !originHost.isEmpty()) {
                 KnownPeers.record(AppContext.get(), peerId, originHost,
-                        DEFAULT_PORT, peerId, token);
+                        DEFAULT_PORT, peerId, "");
             }
             JSONObject resp = new JSONObject();
             try {

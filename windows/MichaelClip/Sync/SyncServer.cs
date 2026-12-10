@@ -253,7 +253,8 @@ public sealed class SyncServer : IDisposable
                 ? a.GetString() ?? ""
                 : "";
             if (string.IsNullOrEmpty(peerId)) peerId = clientAppId;
-            if (string.IsNullOrEmpty(peerId) || !PairingCode.Shared.IsTrusted(peerId))
+            if (string.IsNullOrEmpty(peerId)
+                || (!PairingCode.Shared.IsTrusted(peerId) && !PeerTokens.HasToken(peerId)))
             {
                 Log.Warn($"token request refused for {peerId}");
                 return (403, """{"error":"not paired"}""");

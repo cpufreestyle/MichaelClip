@@ -75,6 +75,20 @@ public static class PeerTokens
         }
     }
 
+    /// <summary>
+    /// True when this device already issued a token to that peer. Tokens are
+    /// only minted after a pairing code has been verified, so this is proof of
+    /// a completed pairing on its own. /sync/token accepts it as an alternative
+    /// to the trust list: the two are stored separately, have been observed to
+    /// disagree, and a peer missing from the trust list could otherwise never
+    /// recover after a storage reset on its own side.
+    /// </summary>
+    public static bool HasToken(string peerId)
+    {
+        if (string.IsNullOrEmpty(peerId)) return false;
+        return Store.TryGetValue(peerId, out var expected) && !string.IsNullOrEmpty(expected);
+    }
+
     public static bool IsValid(string token, string peerId)
     {
         var store = Store;

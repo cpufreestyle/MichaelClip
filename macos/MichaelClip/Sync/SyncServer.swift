@@ -384,7 +384,14 @@ final class SyncServer: ObservableObject {
         }
         var peerId = json["appInstanceId"] as? String ?? ""
         if peerId.isEmpty { peerId = clientAppInstanceId }
-        guard !peerId.isEmpty, PairingCode.shared.isTrusted(peerId) else {
+        // Either record proves the pairing happened: the trust list is written
+        // when a code is verified, and the token is minted in the same handler.
+        // Requiring the trust list alone locked a peer out of recovery whenever
+        // the two lists disagreed, which is exactly when it needs the token
+        // back - after a reinstall or a storage reset on its own side.
+        guard !peerId.isEmpty,
+              PairingCode.shared.isTrusted(peerId) || PeerTokens.hasToken(for: peerId)
+        else {
             NSLog("MichaelClip: token request refused for \(peerId)")
             return ("403 Forbidden", Data("{\"error\":\"not paired\"}".utf8))
         }

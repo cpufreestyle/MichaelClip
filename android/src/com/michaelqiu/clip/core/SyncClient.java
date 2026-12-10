@@ -162,6 +162,11 @@ public final class SyncClient {
                 // when it still trusts us — and retry once.
                 String refreshed = refreshToken(host, port);
                 if (refreshed != null && refreshed.length() > 0) {
+                    // Remember it. Without this the peer kept answering 403 to
+                    // every later request from a different code path - the file
+                    // pull never recovered, so an image copied on the peer
+                    // stayed empty forever.
+                    KnownPeers.saveToken(AppContext.get(), host, port, refreshed);
                     conn.disconnect();
                     return pushPaste(host, port, data, originId, refreshed);
                 }
@@ -193,6 +198,11 @@ public final class SyncClient {
      */
     public static byte[] pullFile(String host, int port, String relativePath,
                                   String basePath) {
+        return pullFile(host, port, relativePath, basePath, null);
+    }
+
+    public static byte[] pullFile(String host, int port, String relativePath,
+                                  String basePath, String tokenOverride) {
         HttpURLConnection conn = null;
         try {
             JSONObject o = new JSONObject();
@@ -209,7 +219,9 @@ public final class SyncClient {
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("appInstanceId", DeviceIdentity.appInstanceId());
             conn.setRequestProperty("X-MC-Origin", DeviceIdentity.appInstanceId());
-            String token = KnownPeers.tokenFor(AppContext.get(), host, port);
+            String token = (tokenOverride != null && !tokenOverride.isEmpty())
+                    ? tokenOverride
+                    : KnownPeers.tokenFor(AppContext.get(), host, port);
             if (token != null && !token.isEmpty()) {
                 conn.setRequestProperty("X-MC-Token", token);
             }
@@ -221,6 +233,19 @@ public final class SyncClient {
             os.close();
 
             int code = conn.getResponseCode();
+            if (code == 403 && (tokenOverride == null || tokenOverride.isEmpty())) {
+                // Same recovery the push path uses: ask the peer for the token
+                // it issued us, remember it, and retry once. A file pull that
+                // gave up here left every image copied on the peer as an empty
+                // entry, because nothing else ever re-tried it.
+                String refreshed = refreshToken(host, port);
+                if (refreshed != null && refreshed.length() > 0) {
+                    KnownPeers.saveToken(AppContext.get(), host, port, refreshed);
+                    conn.disconnect();
+                    conn = null;
+                    return pullFile(host, port, relativePath, basePath, refreshed);
+                }
+            }
             if (code != 200) {
                 Log.w(TAG, "pull file from " + host + ":" + port + " -> HTTP " + code);
                 return null;

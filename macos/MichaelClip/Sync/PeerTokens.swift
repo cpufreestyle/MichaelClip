@@ -58,6 +58,18 @@ enum PeerTokens {
         store = current
     }
 
+    /// True when this device has already issued a token to that peer, which
+    /// only happens from a pairing whose code was verified. Used as an
+    /// alternative proof of pairing by /sync/token: the trust list and the
+    /// token table are written by the same handler but stored separately, and
+    /// they have been observed to disagree - a phone held a token here while
+    /// absent from the trust list, which silently disabled the 403 recovery on
+    /// every push it made.
+    static func hasToken(for peerId: String) -> Bool {
+        guard !peerId.isEmpty else { return false }
+        return store[peerId]?.isEmpty == false
+    }
+
     static func isValid(token: String, for peerId: String) -> Bool {
         guard let expected = store[peerId], !expected.isEmpty else { return false }
         // Constant-time compare; the token is the only secret on the route.
