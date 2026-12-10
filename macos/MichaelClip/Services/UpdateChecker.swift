@@ -51,23 +51,31 @@ enum UpdateChecker {
 
         guard isNewer(current: currentVersion, latest: tag) else { return .fresh }
 
+        // A release with no macOS artifact is not actionable here: the tags on
+        // this repo currently ship Windows-only zips, and pointing Mac users at
+        // one is worse than saying they are up to date. Availability therefore
+        // requires a mac asset, not merely a newer version number.
+        guard let downloadUrl = macAssetUrl(in: root) else { return .fresh }
+
         let releaseUrl = (root["html_url"] as? String) ?? releasesUrl
-        var downloadUrl = ""
-        if let assets = root["assets"] as? [[String: Any]] {
-            for asset in assets {
-                let name = (asset["name"] as? String) ?? ""
-                let url = (asset["browser_download_url"] as? String) ?? ""
-                if !url.isEmpty
-                    && name.lowercased().contains("mac")
-                    && (name.lowercased().hasSuffix(".zip") || name.lowercased().hasSuffix(".dmg"))
-                {
-                    downloadUrl = url
-                    break
-                }
-            }
-        }
         return UpdateInfo(available: true, version: tag,
                           releaseUrl: releaseUrl, downloadUrl: downloadUrl, checked: true)
+    }
+
+    /// First asset that is a macOS package (`.dmg` / `.zip` / `.pkg` whose name
+    /// mentions mac). Windows / source assets must not be picked on Mac.
+    private static func macAssetUrl(in root: [String: Any]) -> String? {
+        guard let assets = root["assets"] as? [[String: Any]] else { return nil }
+        for asset in assets {
+            let name = ((asset["name"] as? String) ?? "").lowercased()
+            let url = (asset["browser_download_url"] as? String) ?? ""
+            let isPackage = name.hasSuffix(".zip") || name.hasSuffix(".dmg") || name.hasSuffix(".pkg")
+            if !url.isEmpty, isPackage,
+               name.contains("mac") || name.contains("darwin") || name.contains("apple") {
+                return url
+            }
+        }
+        return nil
     }
 
     static func isNewer(current: String, latest: String) -> Bool {

@@ -69,7 +69,12 @@ check("dmg accepted, release url falls back to releases/latest",
 let noMac = UpdateChecker.parse(currentVersion: "2.2.1", data: json("""
 {"tag_name":"v2.2.2","html_url":"https://x/r","assets":[{"name":"app-win.zip","browser_download_url":"https://x/w"}]}
 """))
-check("missing mac asset tolerated", noMac.available && noMac.downloadUrl.isEmpty)
+check("newer but windows-only release is not offered on mac", !noMac.available && noMac.checked)
+// The real v2.2.1 / v2.2.2 tags ship only a win-x64 zip; Mac must stay quiet.
+let realTags = UpdateChecker.parse(currentVersion: "2.2.0", data: json("""
+{"tag_name":"v2.2.2","html_url":"https://x/2.2.2","assets":[{"name":"MichaelClip-2.2.2-win-x64.zip","browser_download_url":"https://x/win.zip"}]}
+"""))
+check("current win-only releases never nag mac users", !realTags.available && realTags.checked)
 
 // --- malformed ---
 let proxy = UpdateChecker.parse(currentVersion: "2.2.1", data: json("<html>proxy error</html>"))

@@ -2238,13 +2238,18 @@ KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。
 - 逻辑自检 `docs/selftest-update.swift`：22 例全 PASS（版本比较 10 + 解析/资产/代理/缺 tag 12）。
   跑法：`swiftc docs/selftest-update.swift macos/MichaelClip/Services/UpdateChecker.swift -o /tmp/run && /tmp/run`
   （selftest 顶部 stub 了 `Brand`，仅因 `check()` 的默认参数引用它；`parse`/`isNewer` 不依赖）。
-- 真实网络：当前 `Brand.version=2.2.0`，线上最新 release 为 `v2.2.2`（仅含 win 包）
-  → `check()` 返回 `available=true, version=v2.2.2`，release 页 URL 正确，
-  download 为空（无 mac 资产，符合「missing mac asset tolerated」）。
+- 真实网络：当前 `Brand.version=2.2.0`，线上最新 release 为 `v2.2.2`（仅含 win 包）。
+  **平台门控修正后**：v2.2.1 / v2.2.2 都只有 Windows 资产，没有 mac 包，
+  `check()` 对 macOS 返回 `available=false, checked=true` —— 不再把 Mac 用户
+  引向一个只能下载 Windows zip 的发布页。`parse` 的可用性要求新版本**含 mac 资产**
+  （`.zip`/`.dmg`/`.pkg` 且名字含 mac/darwin/apple），仅版本号更新但没有 mac 包时
+  按「已是最新」处理。等将来真正发布 mac 安装包，无需改代码即会自动开始提示。
 - 构建：macOS + iOS 两个 scheme 均 BUILD SUCCEEDED；`codesign --verify --deep --strict` 通过。
 - **真机界面实测**：新构建部署到 `~/Desktop/MichaelClip.app`（含 UpdateChecker 符号），
-  启动 → 侧栏「关于」→ 点「检查更新」→ 界面出现状态文本
-  「当前版本 2.2.0 → 最新版本 v2.2.2。是否前往下载页面？」并新增「前往下载」按钮。端到端通过。
+  启动 → 侧栏「关于」→ 点「检查更新」。
+  - 门控修正前：出现「当前版本 2.2.0 → 最新版本 v2.2.2。是否前往下载页面？」+「前往下载」
+    按钮（**这是 bug**，v2.2.2 没有 mac 包，会把用户导向 Windows 下载）。
+  - 门控修正后：出现「已是最新版本」，无「前往下载」按钮。两条渲染路径都真机点过。
 
 **未做 / 边界**：
 - 没有接 Sparkle 之类的自动下载安装；与 Windows 端一致，仅引导到 GitHub release 页。
