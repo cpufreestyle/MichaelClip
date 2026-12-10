@@ -2811,3 +2811,44 @@ Mac 复制 DEDUP-111420
 - iOS 端与 macOS 共享源码，§48/§49 的修复一并生效，但**未在 iOS 真机验证**。
 - `.keyboardShortcut`（§44）与 `ShortcutListener` 全局钩子是否会重复触发，仍未测。
 - 文档本身：§6 标题重复（已就地标注为 `6b`，未合并）；§36–§42 编号有跳跃/缺失。
+
+---
+
+## 51. Windows 发布产物指纹 · 防降级（2026-12-10~12-11）
+
+本节固化「publish 目录不被 git 跟踪」导致的降级风险，与 §50.6 第一条陷阱呼应。
+**权威指纹文件**：`RELEASE-FINGERPRINT.md`（仓库根，已被 git 跟踪）。
+
+### 51.1 为什么会有降级坑
+
+- `publish/`（顶层）与 `windows/publish/` 都被 `.gitignore` 忽略、**不被 git 跟踪**，
+  无法用 `git checkout` / `git stash` 恢复历史产物。
+- HANDOVER 早期声明（§46.6 / 旧 §45 末）指向的 `windows/publish/MichaelClip.dll`
+  334336 字节（12/9 16:45，2.2.1 时代）**已被后续构建覆盖**，那个产物已不存在。
+- 若凭旧声明或目录时间戳判断，就可能把 `.249` 从 2.2.2 **降级**到旧包
+  （缺 `/sync/token`、缺 UpdateChecker、缺开机启动开关）。
+
+### 51.2 当前产物指纹（核对于 12-11）
+
+两处 publish 目录内容**完全一致**（dll sha256 相同）：
+
+| 项 | 值 |
+|---|---|
+| 版本 | 2.2.2 + 开机启动开关（本仓库额外功能）|
+| dll sha256 | `f10d5247bf72a8532e6e1171aef3aaf28f275c5bc6df0031403ef1e9b77a0a2e` |
+| dll 大小 | 335872 字节 |
+| exe sha256 | `6fd5f7b694459384c1cbc3277ccb397bc3c67ba9276becf782dd7a7d0c98bd67` |
+| dll 构建时间 | 2026-12-09 20:25:54 |
+
+特性标记（**缺一即为旧包，勿用于部署**）：`UpdateChecker`（自动更新）、
+`StartupManager`（开机启动开关）、`ImageSync`（`/pull/file`）、版本串 `2.2.2`。
+
+### 51.3 防降级约定
+
+1. 每次构建后，构建流程向两个 publish 目录写 `PUBLISH-VERSION.txt`
+   （版本 + dll/exe sha256 + 特性清单），并同步更新 `RELEASE-FINGERPRINT.md`。
+2. **部署 `.249` 前**，先比对目标机 `MichaelClip.dll` 的 sha256 是否等于上表全值；
+   不一致即可能为旧包，**不得直接覆盖部署**。
+3. 旧版本只能从 GitHub Releases（官方 zip）或重新构建获得，**不能**用 git 恢复 publish。
+
+> 本节纠正了早期 HANDOVER 里「发布 16:45 产物」的陈述——那是 v2.2.1 时代产物，已被覆盖。
