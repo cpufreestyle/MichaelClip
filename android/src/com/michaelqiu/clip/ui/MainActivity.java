@@ -58,6 +58,12 @@ public final class MainActivity extends Activity {
     private final android.os.HandlerThread pollThread =
             new android.os.HandlerThread("clipboard-poll");
     private android.os.Handler pollHandler;
+    /**
+     * Clipboard poll interval. A copy that is overwritten before the next tick
+     * cannot be recovered at all, so this is the only guard against the first of
+     * two quick copies never reaching the peers; 400ms lost them.
+     */
+    private static final int POLL_MS = 150;
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -98,7 +104,7 @@ public final class MainActivity extends Activity {
                     }
                 });
             }
-            pollHandler.postDelayed(this, 400);
+            pollHandler.postDelayed(this, POLL_MS);
         }
     };
     private ClipboardStore store;
@@ -168,7 +174,7 @@ public final class MainActivity extends Activity {
         buildChips(chips);
         pollThread.start();
         pollHandler = new android.os.Handler(pollThread.getLooper());
-        pollHandler.postDelayed(poll, 400);
+        pollHandler.postDelayed(poll, POLL_MS);
 
         // Debug entry: draw a bitmap and put it on the clipboard, so the image
         // capture path can be exercised without a gallery app.

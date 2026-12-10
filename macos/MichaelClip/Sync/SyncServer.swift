@@ -330,16 +330,35 @@ final class SyncServer: ObservableObject {
             KnownPeers.record(KnownPeers.Peer(deviceId: peerId,
                                               deviceName: peerId, host: peerHost, port: 13129,
                                               appInstanceId: peerId,
-                                              // The token we hand out above is
-                                              // the one this peer must
-                                              // present to us. Storing it
-                                              // here means the row keeps
-                                              // working as the peer's
-                                              // identity, instead of being
-                                              // replaced by a tokenless one
-                                              // the next time the address
-                                              // is refreshed.
-                                              peerToken: token))
+                                              // NOT the value issued above. Each
+                                              // side mints its own random token
+                                              // when a peer pairs with it and
+                                              // returns that in the pairing
+                                              // response, so what we just minted
+                                              // is only ever presented *to us*, by
+                                              // them. Writing it into
+                                              // `peerToken` — the field the relay
+                                              // sends as X-MC-Token when we push
+                                              // *out* — equipped every later push
+                                              // with a token this peer had never
+                                              // issued, and it answered 403. The
+                                              // /sync/token recovery then failed
+                                              // too, because a peer that paired by
+                                              // submitting our code is not in that
+                                              // peer's own trust list. A one-way
+                                              // pairing therefore left a row that
+                                              // looked usable and could never work,
+                                              // in silence.
+                                              //
+                                              // nil is the honest state. The row
+                                              // still supplies the relay with a
+                                              // target and an identity, and a
+                                              // token-less push now falls through
+                                              // to the recovery path, which either
+                                              // fetches a real token from a peer
+                                              // that does trust us or surfaces
+                                              // that the pairing is one-way.
+                                              peerToken: nil))
         }
         return ok(try? JSONEncoder().encode(["token": token]))
     }

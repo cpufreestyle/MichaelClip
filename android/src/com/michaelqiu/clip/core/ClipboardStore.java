@@ -46,24 +46,51 @@ public final class ClipboardStore {
         if (cd == null || cd.getItemCount() == 0) return null;
         ClipData.Item ci = cd.getItemAt(0);
 
-        // Images first: a copied picture also carries a text label, and the
-        // image is what the user expects to sync.
-        if (ci.getUri() != null) {
+        // Let the clip say what it is. Several apps attach a content URI to a
+        // plain *text* copy (a file backing the selection, an HTML variant),
+        // and taking the URI whenever one was present turned those copies into
+        // image items on the other device: the user copied text and a picture
+        // arrived. ClipDescription.getMimeType is what the copying app
+        // declared, so use it to pick the order, and keep the old image-first
+        // reading only for clips that declare nothing usable.
+        String mime = null;
+        try {
+            if (cd.getDescription() != null) mime = cd.getDescription().getMimeType(0);
+        } catch (Exception ignored) {
+            // A malformed description must not lose the copy entirely.
+        }
+        boolean declaresMedia = mime != null
+                && (mime.startsWith("image/") || mime.startsWith("video/")
+                    || mime.startsWith("audio/"));
+        boolean declaresText = mime != null
+                && (mime.startsWith("text/") || "application/rss+xml".equals(mime));
+
+        if (declaresMedia && ci.getUri() != null) {
             PasteItem img = readImage(ci.getUri());
             if (img != null) return img;
         }
 
         CharSequence t = ci.getText();
-        if (t == null) return null;
-        String s = t.toString();
-        if (s.isEmpty()) return null;
-        PasteItem item = new PasteItem(PasteItem.md5(s), s.getBytes().length);
-        if (s.startsWith("http://") || s.startsWith("https://")) {
-            item.url = s;
-        } else {
-            item.text = s;
+        if (t != null) {
+            String s = t.toString();
+            if (!s.isEmpty()) {
+                PasteItem item = new PasteItem(PasteItem.md5(s), s.getBytes().length);
+                if (s.startsWith("http://") || s.startsWith("https://")) {
+                    item.url = s;
+                } else {
+                    item.text = s;
+                }
+                return item;
+            }
         }
-        return item;
+
+        // No usable text: this is the picture-with-a-label case, and the
+        // image is what the user expects to sync.
+        if (!declaresText && ci.getUri() != null) {
+            PasteItem img = readImage(ci.getUri());
+            if (img != null) return img;
+        }
+        return null;
     }
 
     /**

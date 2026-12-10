@@ -49,7 +49,13 @@ struct SyncClient {
                                         originId: originId, token: refreshed)
             }
         }
-        guard status == 200 else { throw SyncError.connectionFailed("bad status") }
+        guard status == 200 else {
+            // A 403 that survived the token recovery means the peer has no
+            // record of this device, which re-pairing fixes and waiting does
+            // not. Report it as its own case so the caller can say so.
+            throw status == 403 ? SyncError.notPaired
+                                : SyncError.connectionFailed("bad status")
+        }
     }
 
     /// POSTs the payload and returns the status code.

@@ -197,6 +197,9 @@ private struct DeviceCard: View {
     let device: BonjourService.DiscoveredDevice
     let scheme: ColorScheme
     @ObservedObject var pairing: PairingClient
+    /// Push outcomes for this and every other peer, so a copy that never
+    /// arrived is visible on the device it was meant for.
+    @ObservedObject private var health = SyncHealth.shared
     @State private var sasCode: String = ""
 
     @State private var pushing = false
@@ -231,8 +234,20 @@ private struct DeviceCard: View {
                 }
                 Spacer(minLength: 0)
                 Circle()
-                    .fill(SemanticColorGroup.success(scheme).color)
+                    .fill(health.problems[host] == nil
+                          ? SemanticColorGroup.success(scheme).color
+                          : SemanticColorGroup.warning(scheme).color)
                     .frame(width: 8, height: 8)
+            }
+
+            // A peer that refuses our pushes has no record of this device, and
+            // nothing else in the UI says so: the copy simply never shows up on
+            // the other side. Say it where the device is listed.
+            if let problem = health.problems[host] {
+                Label(problem == .notPaired ? L10n.syncNotPairedHere : L10n.syncUnreachable,
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(SemanticColorGroup.warning(scheme).color)
             }
 
             HStack(spacing: Spacing.small) {

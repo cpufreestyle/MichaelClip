@@ -172,12 +172,18 @@ enum SyncError: Error, LocalizedError {
     case malformedTXT
     case notAdvertising
     case connectionFailed(String)
+    /// The peer answered 403 even after the token recovery, so it holds no
+    /// record of this device: the pairing only exists in one direction.
+    /// Distinct from a connection failure because the repair is different —
+    /// re-pairing from here, not waiting for the network.
+    case notPaired
 
     var errorDescription: String? {
         switch self {
         case .malformedTXT: return "Malformed mDNS TXT record"
         case .notAdvertising: return "Service is not advertising"
         case .connectionFailed(let reason): return "Connection failed: " + reason
+        case .notPaired: return "Not paired on that device"
         }
     }
 }

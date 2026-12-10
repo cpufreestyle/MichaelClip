@@ -20,7 +20,11 @@ final class PasteboardService: ObservableObject {
 
     func start() {
         lastChangeCount = pasteboard.changeCount
-        timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+        // A copy that is overwritten before the next tick cannot be recovered at
+        // all, so the interval is the only thing standing between two quick
+        // successive copies and the first one vanishing. 0.35s lost them; 0.12s
+        // reads a paste made a fifth of a second after another one.
+        timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.poll()
             }
@@ -34,11 +38,28 @@ final class PasteboardService: ObservableObject {
 
     private func poll() {
         guard isListening else { return }
-        let count = pasteboard.changeCount
-        guard count != lastChangeCount else { return }
-        lastChangeCount = count
-        NSLog("poll: changeCount \(count), types=\(pasteboard.types?.map { $0.rawValue } ?? [])")
-        collect()
+        guard pasteboard.changeCount != lastChangeCount else { return }
+        NSLog("poll: changeCount \(pasteboard.changeCount), types=\(pasteboard.types?.map { $0.rawValue } ?? [])")
+        // Read the contents first and commit the change count afterwards.
+        //
+        // The old order took the count, advanced lastChangeCount to it, and only
+        // then read the pasteboard. When the pasteboard changed between those two
+        // steps the item that triggered the change was never seen, and the value
+        // read late was recorded instead; because lastChangeCount described the
+        // superseded change, the next tick treated the same value as unseen and
+        // recorded it again. So a copy made while anything else touched the
+        // clipboard was dropped and its successor appeared twice - "I copied A,
+        // the other device shows B".
+        //
+        // Committing the count after the read means the recorded content and the
+        // committed count describe the same state, and a change that lands during
+        // the read is picked up on the next tick instead of being lost.
+        guard let item = PasteItem.from(pasteboard: pasteboard) else {
+            lastChangeCount = pasteboard.changeCount
+            return
+        }
+        lastChangeCount = pasteboard.changeCount
+        collect(item)
     }
 
     /// Writes an item to the system clipboard and suppresses re-collecting it.
@@ -48,9 +69,10 @@ final class PasteboardService: ObservableObject {
         NSLog("writeToClipboard: wrote to system clipboard, updated changeCount to \(lastChangeCount)")
     }
 
-    /// Mirrors PasteCollector: builds a PasteData from the current NSPasteboard contents.
-    func collect() {
-        guard let item = PasteItem.from(pasteboard: pasteboard) else { return }
+    /// Mirrors PasteCollector: builds a PasteData from the item just read from
+    /// the system clipboard. The item is passed in rather than re-read so the
+    /// recorded content is exactly the one the change was detected for.
+    func collect(_ item: PasteItem) {
         let data = PasteData(
             id: Int64(Date().timeIntervalSince1970 * 1000),
             appInstanceId: DeviceIdentity.appInstanceId,

@@ -102,6 +102,13 @@ enum L10n {
     static var sendLatestPaste: String { tr("Send latest paste", "发送最新粘贴") }
     static var sent: String { tr("Sent", "已发送") }
     static var nothingToSend: String { tr("Nothing to send", "无可发送内容") }
+    static var syncNotPairedHere: String {
+        tr("That device does not trust this Mac. Pair again from here.",
+           "该设备不信任本机，请在双方都打开界面后从本机重新配对一次")
+    }
+    static var syncUnreachable: String {
+        tr("Last copy did not reach this device.", "上次复制未送达该设备")
+    }
     static var pairingCodePlaceholder: String { tr("6-digit code", "6 位配对码") }
     static var pairedDevices: String { tr("Paired devices", "已配对设备") }
     static var copied: String { tr("Copied", "已复制") }

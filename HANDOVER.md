@@ -2398,3 +2398,81 @@ final PasteItem item = store.hasChanged() ? store.current() : null;
 - 装后新推送 `PAIR-ALIVE-…` 正常入库，`rejecting/token refused` 计数 0 → 45.1 的修复未被覆盖安装冲掉
 - **待用户实机复测**：adb 无法写剪贴板（该机型 `cmd clipboard` 报 No shell command
   implementation），连续快速复制两段的场景需人工触发
+
+---
+
+## 46. 「复制的和收到的不一样」：两端同类双读缺陷（2026-12-10）
+
+### 46.1 取证结论先讲清楚（含对本轮早先判断的更正）
+
+两条早先在会话中下过、但**站不住**的结论，在此更正：
+
+1. 「伪造 appInstanceId 的推送被手机 403 拒了」——**错**。改用从未配对过的身份复制后，
+   条目照常到达手机。原因在 `android/.../SyncServer.java:362-372` 的按来源地址回退校验：
+   只要 token 对该 IP 对应的 peer 行有效即放行，`X-MC-Origin` 声称的是谁并不校验
+   （该头只用于回环抑制）。credential 是 token，不是 id。
+2. 「设备页没出现告警说明渲染有问题」——**错**。当时那次 `pbcopy` 发生在 App 重启后
+   约 3 秒，内容根本没被捕获，也就没有任何失败可记录。
+
+### 46.2 真正的机制：Mac 与安卓各有一处「先推进状态、再读内容」
+
+**Mac** `macos/MichaelClip/Services/PasteboardService.swift`（原 `poll()`）：
+先 `lastChangeCount = count` 再 `collect()` 读剪贴板。两次复制落在同一轮询窗口时，
+触发检测的那条从未被读到，读到的是后者；而 `lastChangeCount` 停在被顶掉的那个值上，
+下一轮又认为「有新变化」，把同一条内容**再记一遍**。
+现象与用户描述吻合：复制 A，对端显示 B，且 B 重复。
+
+实证（修复前）：16:12:26 与 16:12:28 两条同内容；我 16:12:26 复制的 marker 在
+`pastes.json` 与手机收件箱中**均不存在**。
+
+**安卓** 见 §45.2（`MainActivity` 的 `hasChanged() ? current()`）。
+
+两处都改成「读内容与提交状态取自同一次读取」。另外把轮询周期缩短——被覆盖的内容
+任何轮询都无法追回，间隔是唯一变量：Mac `0.35s → 0.12s`，安卓 `400ms → 150ms`
+（`MainActivity.POLL_MS`）。
+
+### 46.3 其余本轮修掉的两处
+
+- `macos/MichaelClip/Sync/SyncServer.swift:342` 的 `peerToken` 字段错位，改为 `nil`。
+  详见 §45.1：把「本机发给对端、用于校验入站」的 token 写进「对端发给我、用于出站
+  `X-MC-Token`」的字段，导致单向配对留下的行永远 403、且自愈必失败。
+- `PasteRelay` 自地址回声：`mc.knownPeers` 里有两行 host 是本机自己的地址
+  （`172.16.20.247`，即 `A899AE43…` / `9359D814…`）。推送落到自己端口 → 本机
+  `SyncServer` 用自签 token 校验通过 → 存成 `remote=true` 的「远端条目」→ 再转发一轮。
+  Mac 与安卓的 `PasteRelay` 现在都跳过本机地址与本机身份的行。
+- `android/.../ClipboardStore.current()`：不再「只要有 content URI 就当图片」，改为按
+  `ClipDescription.getMimeType(0)` 决定优先级（声明 image/video/audio 才先取 URI；
+  声明 text/* 先取文字；未声明的仍沿用旧顺序以免改坏真正的图片复制）。
+- Mac 设备页新增推送健康状态：`SyncHealth`（`macos/.../Sync/PasteRelay.swift`）按 host
+  记录 `notPaired` / `unreachable`，`DeviceCard` 用告警色圆点 + 文案显示，成功一次即自动
+  清除。`SyncError` 新增 `.notPaired`（`SyncProtocol.swift`），`pushPaste` 仅在
+  403 且 `/sync/token` 自愈后仍 403 时抛出它。
+
+### 46.4 验证状态（据实）
+
+已真机验证（Mac 侧，部署新产物后）：
+
+```
+三次快速复制（间隔 150ms、60ms）
+  pastes.json:  FAST-A 1 / FAST-B 1 / FAST-C 1      （修复前：A 丢失、B 记两遍）
+  手机收件箱:    FAST-A 1 / FAST-B 1 / FAST-C 1      （无重复、无丢失）
+```
+
+- macOS / iOS / Android 三端构建全部 BUILD SUCCEEDED；`adb install -r` 之前已确认不清数据、
+  不破坏 §45 的配对（`appInstanceId` 不变，推送到达，拒绝计数 0）。
+- **未真机验证的两点**：
+  1. 设备页 `notPaired` 告警分支没被真实触发过——手机此刻信任本机，走的是成功路径；
+     要触发需要清掉手机侧配对数据（会毁掉现有配对，未做）。`unreachable` 分支与渲染
+     路径同样只经代码检查。
+  2. 安卓 APK 只装了 §45.2 的 `pollChange`；本轮的 MIME 分类、自地址跳过、150ms 间隔
+     **只在仓库产物里，没装到手机**——三星 USB 中途断开（`adb devices` 变空），
+     该机型 `cmd clipboard` 不可用，也无法从 adb 构造「连续复制」场景。
+- 用户复测仍是必要的：`adb connect` 或重插 USB 后 `adb -s <serial> install -r
+  android/build/michaelclip.apk`，再在手机上快速连复制两段，核对 Mac 侧两段都在且各一次。
+
+### 46.5 待办
+
+- `SyncServer.swift:342` 的同类路径 Windows 端已核对：`HandleTrust` 只 grant + 返回 token，
+  不写 peer 行，故无同款错位（代价是它不会自动建反向行，靠发现与入站推送学习地址）。
+- 手机若长期与 Mac 不在同一子网，`knownPeers` 里 `.248/.249/.247` 的陈旧行值得清理；
+  设备页现在会显示这些目标的送达状态。
