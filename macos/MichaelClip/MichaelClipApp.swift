@@ -21,6 +21,38 @@ struct MichaelClipApp: App {
         Settings {
             EmptyView()
         }
+        .commands {
+            // App menu: insert after About.
+            CommandGroup(after: .appInfo) {
+                Button(action: { MainMenuManager.shared.checkUpdates() }) { Text(L10n.menuCheckUpdates) }
+            }
+            // Window menu additions (showMain / showSearch / hideWindow /
+            // alwaysOnTop). Insert after the built-in window arrangement.
+            CommandGroup(after: .windowArrangement) {
+                Divider()
+                Button(action: { MainMenuManager.shared.showMain() }) { Text(L10n.showMain) }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                Button(action: { MainMenuManager.shared.showSearch() }) { Text(L10n.showSearch) }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                Button(action: { MainMenuManager.shared.hideWindow() }) { Text(L10n.hideWindow) }
+                    .keyboardShortcut("w", modifiers: [.command, .option])
+                Button(action: { MainMenuManager.shared.toggleAlwaysOnTop() }) { Text(L10n.alwaysOnTop) }
+            }
+            // Paste actions — new top-level menu.
+            CommandMenu(Text(L10n.menuPaste)) {
+                Button(action: { MainMenuManager.shared.pasteSelected() }) { Text(L10n.pasteAction) }
+                    .keyboardShortcut("/", modifiers: [.command, .option])
+                Button(action: { MainMenuManager.shared.pastePlainText() }) { Text(L10n.pastePlainText) }
+                Button(action: { MainMenuManager.shared.pastePrimaryType() }) { Text(L10n.pastePrimaryType) }
+                Button(action: { MainMenuManager.shared.pasteLocalLast() }) { Text(L10n.pasteLocalLast) }
+                Button(action: { MainMenuManager.shared.pasteRemoteLast() }) { Text(L10n.pasteRemoteLast) }
+            }
+            // Clipboard monitoring / encryption toggles — new top-level menu.
+            CommandMenu(Text(L10n.menuPasteboard)) {
+                Button(action: { MainMenuManager.shared.togglePasteboard() }) { Text(L10n.toggleMonitoring) }
+                Button(action: { MainMenuManager.shared.toggleEncrypt() }) { Text(L10n.toggleEncrypt) }
+            }
+        }
     }
 }
 
@@ -81,7 +113,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         AppPaths.ensureAllExist()
         TrayManager.shared.setup()
-        MainMenuManager.shared.build()
         ShortcutListener.shared.start()
         PasteboardService.shared.start()
         // The trust records have to survive a restart, otherwise a peer that

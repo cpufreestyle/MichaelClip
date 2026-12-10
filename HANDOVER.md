@@ -2228,11 +2228,11 @@ KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。
 - `project.pbxproj`：把 `UpdateChecker.swift` 加进 MichaelClip（macOS）与
   MichaelCliOS（iOS）两个 Sources 阶段。
 
-**一个既有坑（记录，未改）**：SwiftUI 的 `Settings` 场景会在 `applicationDidFinishLaunching`
+**一个既有坑（本轮已修，见第 44 节）**：SwiftUI 的 `Settings` 场景会在 `applicationDidFinishLaunching`
 里 `MainMenuManager.build()` 赋值 `NSApp.mainMenu` **之后**再覆盖它，导致自定义菜单项
 （检查更新 / 显示主窗 / 粘贴等全部）在运行时其实看不到，只剩系统默认 app 菜单
-（About / Settings… / Services / Hide / Quit）。所以本次**把入口放在关于页**，绕开这个菜单
-失效问题，与 Windows 端一致；`checkUpdates()` 菜单实现保留，待将来修好 mainMenu 接管后即可复用。
+（About / Settings… / Services / Hide / Quit）。所以本次**把入口放在关于页**，
+与 Windows 端一致；同时 §44 用 SwiftUI `.commands` 声明式接管了菜单，两处都可用。
 
 **验证**：
 - 逻辑自检 `docs/selftest-update.swift`：22 例全 PASS（版本比较 10 + 解析/资产/代理/缺 tag 12）。
@@ -2260,3 +2260,62 @@ KeyboardTests ALL PASS。旧包移到 `%TEMP%\michaelclip-publish-old-*`。
 
 **源码状态**：本轮改动（UpdateChecker.swift / MainMenuManager.swift / DevicesViews.swift /
 L10n.swift / project.pbxproj / docs/selftest-update.swift）已提交并推送 main。
+
+
+---
+
+## 44. macOS 菜单接管修复：改用 SwiftUI `.commands`（2026-12-10）
+
+§43 里记了一个既有坑：`MainMenuManager.build()` 用 `NSApp.mainMenu = ...`
+命令式装自定义菜单，但 SwiftUI 的 `Settings` 场景会在 `applicationDidFinishLaunching`
+返回之后再覆盖 `NSApp.mainMenu`，结果 4 个自定义顶级菜单（App / Window / Paste / Pasteboard）
+在运行时一个都看不到，只剩系统默认菜单。
+
+**先试过的弯路**：加一个 0.8s 定时器轮询 `NSApp.mainMenu !== installed` 再装回来。
+**失败**——SwiftUI 的重写发生在每次 `NSApplication` 事件循环里，轮询根本抢不过。
+真机点菜单后 AX 枚举仍只看到系统默认项，验证了这条路不通。
+
+**正确做法**：`body` 里用 SwiftUI 的 `.commands { ... }` 声明式追加菜单。这条路径走的是
+SwiftUI 自己的菜单装配，与 `Settings` 场景不冲突。
+
+**改动**：
+- `MainMenuManager.swift`：删掉 `build()` 里 60 行命令式 `NSMenu` 装配代码。类只保留
+  `@objc` 动作方法（`checkUpdates` / `showMain` / `showSearch` / `hideWindow` /
+  `toggleAlwaysOnTop` / `pasteSelected` / `pastePlainText` / `pastePrimaryType` /
+  `pasteLocalLast` / `pasteRemoteLast` / `togglePasteboard` / `toggleEncrypt`），
+  作为 `.commands` 里按钮的调用目标。
+- `MichaelClipApp.swift`：`body` 里 `Settings { EmptyView() }` 之后加 `.commands { ... }`，
+  分四段：
+  - `CommandGroup(after: .appInfo)` 在 App 菜单 About 后插「检查更新」
+  - `CommandGroup(after: .windowArrangement)` 在系统 Window 菜单末尾加
+    showMain(cmd+opt+S) / showSearch(cmd+opt+O) / hideWindow(cmd+opt+W) / alwaysOnTop
+  - `CommandMenu(Text(L10n.menuPaste))` 新顶级「粘贴」菜单，5 个粘贴动作，pasteAction 挂 cmd+opt+/
+  - `CommandMenu(Text(L10n.menuPasteboard))` 新顶级「粘贴板」菜单，toggle 监听 / 加密
+- `L10n.swift`：加两个新顶级菜单标题 `menuPaste` / `menuPasteboard`，中英双语。
+- `applicationDidFinishLaunching`：删掉 `MainMenuManager.shared.build()` 调用。
+
+**为什么用 `Button(action:) { Text(...) }` 而不是 `Button(Text(...)) { ... }`**：
+后者需要 `Text: StringProtocol`——SwiftUI 里 `Text` 不是 `StringProtocol`，编译器报
+`initializer 'init(_:action:)' requires that 'Text' conform to 'StringProtocol'`。前者
+是把 label 放在 trailing 闭包里，接受任意 View，才是 `L10n.xxx: String` + `Text(...)`
+组合的正确写法。
+
+**验证**：
+- macOS + iOS 两端均 BUILD SUCCEEDED。`.commands` 在 iOS 上没有菜单栏，SwiftUI 直接忽略，
+  不需要 `#if os(macOS)` 保护。
+- 部署新构建到 `~/Desktop/MichaelClip.app`，真机启动后 AX 枚举 menu bar 得到：
+  `Apple, MichaelClip, Edit, View, 粘贴, 粘贴板, Window, Help`
+  —— 「粘贴」「粘贴板」两个新顶级菜单出现了。
+- App 菜单展开：`About MichaelClip / 检查更新 / Settings… / Services / Hide / Quit`
+  —— 「检查更新」在正确位置（About 之后）。
+- 点击「检查更新」→ 弹出 NSAlert：`已是最新版本 / 2.2.0 (2544)` + OK 按钮
+  （对应 §43 里说的「门控修正后不误导」的分支）。
+- 「粘贴」菜单 5 项齐全：粘贴 / 粘贴纯文本 / 粘贴主类型 / 粘贴本地最新数据 / 粘贴远程最新数据。
+- 「粘贴板」菜单 2 项齐全：切换剪贴板监听 / 切换加密。
+
+**边界与遗留**：
+- 键盘快捷键在 accessory 策略 + 沙盒下能否全局生效没做真机验证（`ShortcutListener` 有自己的
+  全局钩子，`.keyboardShortcut` 只在 App 焦点时有效——两条通路可能重复触发，未测）。
+- 关于页里的更新按钮（§43）保留，与菜单入口互为备份。
+
+**源码状态**：本轮改动已提交并推送 main。

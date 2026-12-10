@@ -169,6 +169,8 @@ enum L10n {
     static var menuQuit: String { tr("Quit", "退出") }
     static var menuSearch: String { tr("Search", "搜索") }
     static var alwaysOnTop: String { tr("Always on Top", "置顶显示") }
+    static var menuPasteboard: String { tr("Pasteboard", "粘贴板") }
+    static var menuPaste: String { tr("Paste", "粘贴") }
     static var shareOrAirDrop: String { tr("Share / AirDrop", "分享 / 隔空投送") }
     static var cliReadyDesc: String { tr("Run mclip in Terminal to copy, paste, or view history", "在终端运行 mclip 即可读写剪贴板或查看历史") }
 

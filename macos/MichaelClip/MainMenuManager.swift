@@ -1,68 +1,17 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Native menu bar, mirrors com.crosspaste.ui.DesktopMenuBarKt
+// MARK: - Menu actions, mirrors com.crosspaste.ui.DesktopMenuBarKt
+// The menu items themselves are declared with SwiftUI `.commands` on the App's
+// Settings scene (see MichaelClipApp.swift). This class only provides the
+// targets those buttons call. A previous attempt here set NSApp.mainMenu
+// imperatively; SwiftUI re-imposed its own default menu right after
+// applicationDidFinishLaunching because the app has a Settings scene, so the
+// custom items never appeared. Declarative `.commands` is the supported path.
 
 @MainActor
 final class MainMenuManager {
     static let shared = MainMenuManager()
-
-    func build() {
-        let main = NSMenu()
-
-        let appItem = NSMenuItem()
-        appItem.submenu = NSMenu()
-        let appMenu = appItem.submenu!
-        appMenu.addItem(withTitle: L10n.menuAbout, action: #selector(showAbout), keyEquivalent: "")
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: L10n.menuCheckUpdates, action: #selector(checkUpdates), keyEquivalent: "")
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: L10n.menuQuit, action: #selector(quit), keyEquivalent: "q")
-        for item in appMenu.items { item.target = self }
-
-        let windowItem = NSMenuItem()
-        windowItem.submenu = NSMenu()
-        let windowMenu = windowItem.submenu!
-        windowMenu.addItem(withTitle: L10n.showMain, action: #selector(showMain), keyEquivalent: "s")
-        windowMenu.addItem(withTitle: L10n.showSearch, action: #selector(showSearch), keyEquivalent: "o")
-        windowMenu.addItem(withTitle: L10n.hideWindow, action: #selector(hideWindow), keyEquivalent: "w")
-        windowMenu.addItem(.separator())
-        windowMenu.addItem(withTitle: L10n.alwaysOnTop, action: #selector(toggleAlwaysOnTop), keyEquivalent: "")
-        for item in windowMenu.items {
-            item.target = self
-            if item.keyEquivalentModifierMask.isEmpty {
-                item.keyEquivalentModifierMask = [.option, .command]
-            }
-        }
-
-        let pasteItem = NSMenuItem()
-        pasteItem.submenu = NSMenu()
-        let pasteMenu = pasteItem.submenu!
-        pasteMenu.addItem(withTitle: L10n.pasteAction, action: #selector(pasteSelected), keyEquivalent: "/")
-        pasteMenu.addItem(withTitle: L10n.pastePlainText, action: #selector(pastePlainText), keyEquivalent: "")
-        pasteMenu.addItem(withTitle: L10n.pastePrimaryType, action: #selector(pastePrimaryType), keyEquivalent: "")
-        pasteMenu.addItem(withTitle: L10n.pasteLocalLast, action: #selector(pasteLocalLast), keyEquivalent: "")
-        pasteMenu.addItem(withTitle: L10n.pasteRemoteLast, action: #selector(pasteRemoteLast), keyEquivalent: "")
-        for item in pasteMenu.items {
-            item.target = self
-            if item.keyEquivalentModifierMask.isEmpty {
-                item.keyEquivalentModifierMask = [.option, .command]
-            }
-        }
-
-        let boardItem = NSMenuItem()
-        boardItem.submenu = NSMenu()
-        let boardMenu = boardItem.submenu!
-        boardMenu.addItem(withTitle: L10n.toggleMonitoring, action: #selector(togglePasteboard), keyEquivalent: "")
-        boardMenu.addItem(withTitle: L10n.toggleEncrypt, action: #selector(toggleEncrypt), keyEquivalent: "")
-        for item in boardMenu.items { item.target = self }
-
-        main.addItem(appItem)
-        main.addItem(windowItem)
-        main.addItem(pasteItem)
-        main.addItem(boardItem)
-        NSApp.mainMenu = main
-    }
 
     @MainActor @objc func showAbout() {
         MainWindowModel.shared.select(.about)
