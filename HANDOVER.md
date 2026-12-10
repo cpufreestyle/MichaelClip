@@ -2569,3 +2569,64 @@ macOS `SyncServer` 的 `POST /sync/paste` 在 body 解析失败时仍返回 `200
 | 手机 → Mac | ⚠️ 待真机快速连复制确认（新 APK 已装） |
 | 手机 → Windows | ❌ .249 旧构建 403，需换当前 Windows 构建 |
 | 图片类同步 | ❌ 未修：`could not pull …png from 172.16.20.247`，Mac 推图片时另一端拉不到字节 |
+
+---
+
+## 48. 图片拉不到字节的真因：配对会摧毁凭证 + 恢复路径本来就走不通（2026-12-10）
+
+### 48.1 排除过程
+
+手机日志 `could not pull 933C3D13…/13202D52-….png from 172.16.20.247:13129`。
+
+1. 文件**在** Mac 上：`images/933C3D13…/2026-12-10/1796890528620/13202D52-….png`，74969 字节，
+   与手机请求的 relativePath 完全一致 → 不是「Mac 没存图」。
+2. `handlePullFile` 的 `basePath` + `relativePath` 解析正确（root/images/<rel>）。
+3. 用**手机持有的正确凭证**（Mac 签给它的 `AAC6C8DB…`）打 `/pull/file` → **200**，
+   返回 101761 字节 base64；用**手机自己签给 Mac 的** `aea0bf71…` → **403 not paired**。
+
+→ 失败在「手机拿哪把钥匙」，不在 Mac 的服务端。
+
+### 48.2 根因一：安卓 handleTrust 的字段错位（与 §45.1 同源）
+
+`android/.../SyncServer.java` 的 `handleTrust` 把 `PeerTokens.issueIfNeeded(peerId)`
+——**本机签发、用于校验对端入站请求**的 token——写进 `KnownPeers.record(..., peerToken)`，
+而 `peerToken` 是**出站**请求的 `X-MC-Token`。`Peer.merge` 的规则是「新值非空则覆盖」，
+所以只要有人做一次「Mac 输入手机码」的配对，手机里那条**原本正确的 Mac 签发凭证就被覆盖**，
+此后手机对 Mac 的一切请求（paste / pull/file）都变 403。
+
+本轮 §45 的修复本身正是这样一次配对 —— 也就是说那次修复顺手把手机→Mac 弄坏了。
+现在 `handleTrust` 记录时传空串，`merge` 遇空即保留原值。
+
+### 48.3 根因二：403 恢复路径本来不可达
+
+- 安卓 `SyncClient` 有 403 → `/sync/token` → 重试（`SyncClient.java:158`），但
+  **刷新到的 token 不落盘**，且 `/pull/file` **完全没有** 403 恢复 —— 图片因此永久失败。
+- 三端 `/sync/token` 的门槛是 `trustedPeers`，而**入站鉴权看的是 `peerTokens`**。
+  两张表由同一 handler 写入却分开存储，实测本机 `mc.trustedPeers` 只有 `393F59AA…`，
+  手机 `37B95E3E…` 在 `peerTokens` 里却不在 trusted 列表 —— **恢复永远被拒**，
+  恰好发生在最需要恢复的时候（对端重装或清数据后）。
+
+现在三端都接受「trusted 或 已持有签发 token」任一为配对证据（`PeerTokens.hasToken` /
+`HasToken`），未配对 id 仍拒；安卓刷新成功后 `KnownPeers.saveToken` 落盘，
+`/pull/file` 补上 403 → 刷新 → 重试一次。
+
+### 48.4 实测
+
+```
+手机身份请求 Mac /sync/token   : 200 {"token":"AAC6C8DB…"}   （改前必 403）
+陌生 id   请求 Mac /sync/token : 403 not paired              （未越权）
+正确凭证  Mac  /pull/file      : 200，101761 B base64（原图 74969 B）
+错误凭证  Mac  /pull/file      : 403 not paired
+Mac 复制一条 → 手机            : 份数 1（新 APK 已装，含 §45/§46/§47/§48 全部改动）
+```
+
+### 48.5 仍未验证 / 未通
+
+- **手机→Mac 实机复测**：手机下次真实复制应走「403 → 自动取回 AAC6C8DB → 重试成功」，
+  我无法从 adb 写手机剪贴板（该机型 `cmd clipboard` 不可用），需你复制一次确认。
+- **手机→Windows**：手机 18:00 曾向 `.249:13129` 转发（`ConnectException`，那台 App 未监听；
+  主机可 ping）。等 .249 上 App 起来再验；且 .249 的旧构建对第三方来源仍会 403，需换包。
+- **Windows 包在本机出不了**：见 §47.4（SDK 把 WindowsDesktop 引用包版本写死为已下架的
+  `8.0.0-rtm.23504.7`）。
+- 上一条提交 `ec6d59a` 作者被误写成 `QwenWork <qwenwork@local>`，纠正需 amend + 强推，
+  未擅自执行。
