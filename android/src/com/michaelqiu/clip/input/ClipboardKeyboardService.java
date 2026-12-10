@@ -85,8 +85,7 @@ public class ClipboardKeyboardService extends InputMethodService {
 
     /** Stores the current clipboard content when it differs from last seen. */
     private void recordIfChanged() {
-        com.michaelqiu.clip.core.PasteItem item =
-                clipStore.hasChanged() ? clipStore.current() : null;
+        com.michaelqiu.clip.core.PasteItem item = clipStore.pollChange();
         if (item == null) return;
         com.michaelqiu.clip.core.PasteData fresh =
                 new com.michaelqiu.clip.core.PasteData(

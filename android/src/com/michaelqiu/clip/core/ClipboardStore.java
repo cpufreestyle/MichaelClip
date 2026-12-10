@@ -172,8 +172,23 @@ public final class ClipboardStore {
         return null;
     }
 
-    public synchronized boolean hasChanged() {
-        // ClipboardManager has no change counter, so compare the content hash.
+    /**
+     * ClipboardManager has no change counter, so the change is decided by
+     * comparing the content hash of a single read.
+     *
+     * Returns the item that was compared, or null when nothing new happened.
+     * Callers must not follow this with a second current(): the earlier
+     * pattern was {@code hasChanged() ? current() : null}, which read the
+     * clipboard twice. hasChanged() advanced lastHash from its own read, and
+     * by the time the follow-up current() ran the user could already have
+     * copied something else. The item that triggered the detection was then
+     * dropped and the *later* one recorded instead, and because lastHash held
+     * the dropped item's hash the next poll saw a change again and recorded
+     * that same later item a second time. A quick pair of copies therefore
+     * reached the peer as only the second one, plus a duplicate: the user
+     * copied A and the other device showed B.
+     */
+    public synchronized PasteItem pollChange() {
         PasteItem now = current();
         String h = now == null ? "" : now.hash;
         if (!h.isEmpty()) {
@@ -184,15 +199,13 @@ public final class ClipboardStore {
                     // to the device it came from.
                     lastHash = h;
                     prefs.edit().putString("last_hash", h).apply();
-                    return false;
+                    return null;
                 }
             }
         }
-        boolean changed = !h.equals(lastHash);
-        if (changed) {
-            lastHash = h;
-            prefs.edit().putString("last_hash", h).apply();
-        }
-        return changed;
+        if (h.equals(lastHash)) return null;
+        lastHash = h;
+        prefs.edit().putString("last_hash", h).apply();
+        return now;
     }
 }

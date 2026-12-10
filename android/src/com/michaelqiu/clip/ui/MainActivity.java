@@ -65,7 +65,10 @@ public final class MainActivity extends Activity {
             // Reads the clipboard off the main thread: doing it here kept the
             // UI permanently busy, so it never went idle and taps on other
             // controls were dropped.
-            final PasteItem item = store.hasChanged() ? store.current() : null;
+            //
+            // One read for both the change decision and the recorded content:
+            // see ClipboardStore.pollChange.
+            final PasteItem item = store.pollChange();
             if (item != null) {
                 handler.post(new Runnable() {
                     @Override

@@ -2319,3 +2319,82 @@ SwiftUI 自己的菜单装配，与 `Settings` 场景不冲突。
 - 关于页里的更新按钮（§43）保留，与菜单入口互为备份。
 
 **源码状态**：本轮改动已提交并推送 main。
+
+---
+
+## 45. Mac→三星单向不通的根因 + 安卓「复制内容串成另一段」修复（2026-12-10）
+
+### 45.1 Mac 复制到三星收不到（已修数据，未改代码）
+
+现象：Mac 复制文本，三星无反应。逐环取证：
+
+| 环节 | 结论 |
+|---|---|
+| 同网段 | Mac `172.16.20.247` / 手机 `172.16.20.134`，同 /24 |
+| Mac 抓到复制 | 是，进 `pastes.json`，`appInstanceId=933C3D13…` |
+| Mac 推到手机 | 是，请求到达（手机日志有记录） |
+| 手机鉴权 | **403** `rejecting unauthenticated /sync/paste from 933C3D13…` |
+| Mac 403 自愈 `/sync/token` | **被拒** `token request refused for 933C3D13…` |
+| Mac 端提示 | **完全静默**（连 NSLog 都没落到统一日志） |
+
+**根因是两层，不只是「单向配对」**：
+
+`macos/MichaelClip/Sync/SyncServer.swift:342` 的 `handleTrust` 在为本机自动建反向
+peer 行时，把 **`PeerTokens.issueIfNeeded(for: peerId)` 发出去的、用于校验对端入站请求
+的 token** 写进了 `KnownPeers.peerToken`。而该字段的定义（`KnownPeers.swift:22-25`）是
+「**对端发给我们的 token**」，出站推送要拿它当 `X-MC-Token`（`SyncClient.swift:67`）。
+`SyncServer.swift:332-338` 的注释还把这种错位当成合理设计来论证。
+
+后果：只要配对方向是「手机输入 Mac 的码」，Mac 自动建出的这条手机行**注定带着一个
+对方从未发过的 token**，Mac→手机永远 403，且 403 自愈也永远走不通（对方没信任我们）。
+
+铁证（三值对照）：
+
+```
+手机行原 peerToken : AAC6C8DBE55741F79AF605C5084D50DE   （大写 = macOS 生成格式）
+Mac peerTokens[手机]: AAC6C8DBE55741F79AF605C5084D50DE   ← 完全相同，即 Mac 自己的出站 token
+手机真正回发的 token: aea0bf719f7043dd9db0d19b3ca15da6   （小写 = Android 生成格式）
+```
+
+**本轮处理**：做一次「Mac 输入手机码」方向的配对，让手机侧 `handleTrust` 补上对
+`933C3D13…` 的信任与 KnownPeers 行，并把手机回发的新 token 按 `PairingClient.trust`
+的同样规则写入 Mac 的 `mc.knownPeers`。之后两次独立复制均到达，拒绝计数 0。
+
+注意：**`:342` 的代码缺陷没改**，所以任何人再做一次单向配对，这个 403 就会复发。
+同一份源码也编进 iOS target，iOS 同样有此缺陷。
+
+补充：Mac 上发起配对只有 UI 一条路（`SyncServer.swift` 没有「主动 trust」路由），
+而设备页那个 `TextField` 对 AppleScript 合成点击/键入不响应——`set value` 能写进 AX
+但 SwiftUI `@State` 不绑定，点「配对」不会发出请求。本轮因此用等价请求完成，未改界面。
+
+### 45.2 三星复制的内容在 Mac 上变成另一段（已修代码）
+
+用户描述：「我三星复制的和发送到苹果内容不一样」，选定表现为**收到的是另一段内容**。
+
+**根因**：`MainActivity.java:68`（以及 `ClipboardKeyboardService.java:89`）写成
+
+```java
+final PasteItem item = store.hasChanged() ? store.current() : null;
+```
+
+`hasChanged()` 内部**已经读过一次**剪贴板并把 `lastHash` 设成那次的 hash，随后的
+`current()` 是第二次读。400ms 轮询内连续复制两段时：读到 A → `lastHash=A`；剪贴板
+变成 B；第二次读拿到 B → 记录并推送 B；下一轮 `hash(B) != lastHash(A)` → 再推一次 B。
+净结果：**A 从未发出，对端只收到 B 且重复一次**。
+
+**排除的其他可能**（都查过，不是本次症状）：
+- 传输截断：14:36 那条手机→Mac 文本 123 字 / 279 字节，`size` 与 UTF-8 长度一致，
+  结尾是完整句子，未截断。
+- 发送时重读剪贴板：`PasteRelay.forward` 复用已捕获对象（`PasteRelay.java:31`），不重读。
+- 「后台不推送」：本机 `MainActivity` 仅 paused 未 destroy、进程由前台服务常驻
+  （`dumpsys` 显示 `fg-service`），轮询仍在跑，故非本次原因。
+- MichaelClip 输入法虽 enabled 但 default 仍是三星 honeyboard，未绑定运行。
+
+**修复**：`ClipboardStore.hasChanged()` 改为 `pollChange()`——单次读取同时完成变更判定
+与内容返回（`writtenHashes` 抑制回环的分支保持原样），两个调用点各取一次返回值。
+
+**验证进度**：
+- `./build.sh` 通过；`adb install -r` 成功；`appInstanceId` 仍为 `37B95E3E…`（数据未丢）
+- 装后新推送 `PAIR-ALIVE-…` 正常入库，`rejecting/token refused` 计数 0 → 45.1 的修复未被覆盖安装冲掉
+- **待用户实机复测**：adb 无法写剪贴板（该机型 `cmd clipboard` 报 No shell command
+  implementation），连续快速复制两段的场景需人工触发
