@@ -2476,3 +2476,28 @@ final PasteItem item = store.hasChanged() ? store.current() : null;
   不写 peer 行，故无同款错位（代价是它不会自动建反向行，靠发现与入站推送学习地址）。
 - 手机若长期与 Mac 不在同一子网，`knownPeers` 里 `.248/.249/.247` 的陈旧行值得清理；
   设备页现在会显示这些目标的送达状态。
+
+### 46.6 `windows/publish/` 是过期产物，别拿它去升级（2026-12-10 实测）
+
+§41 之后多次出现「把 `windows/publish/` 拷到 248/249 覆盖」的说法。实测该目录：
+
+```
+windows/publish/MichaelClip.dll  309248 bytes  Dec  9 09:50:02
+strings 命中 "/sync/token"      : 0
+strings 命中 UpdateChecker/GitHub: 0
+```
+
+即它是 **2.2.0 时代**的包。而 249 现在跑的是 **2.2.2**（`syncInfo` 报
+`appVersion 2.2.2`，设备名「单位」，`appInstanceId 6786D96C-B217-4FF4-96E0-4E657A9A183D`）。
+
+**所以照那条说法覆盖会把 249 从 2.2.2 降级到 2.2.0**，同时丢掉自动更新检查。
+`windows/publish/` 未被 git 跟踪（`.gitignore:32`），§41 提到的 12/9 16:45 那份
+334336 字节的构建在磁盘上已不存在，无法从仓库找回。
+
+补充：249 的 `POST /sync/token` 返回 `{"error":"not found"}`，而源码
+`windows/MichaelClip/Sync/SyncServer.cs:197` 已有该路由 —— 说明 249 跑的构建早于
+「token 不再轮换 + 403 自动恢复」那次提交，**它不具备 403 自愈能力**。
+
+本机没有 `dotnet`（`/usr/local/share/dotnet`、brew 均无）。可用的只有 Tuanjie 自带的
+SDK `8.0.100`，工程 TFM 是 `net8.0-windows`，跨平台构建需 `-p:EnableWindowsTargeting=true`
+且要联网取 Windows Desktop 运行时包。因此 Windows 侧新包目前只能在 Windows 上出。
