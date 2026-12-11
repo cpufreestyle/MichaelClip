@@ -277,7 +277,7 @@ public final class DevicesActivity extends Activity implements BonjourDiscovery.
         if (list == null || list.isEmpty()) return;
         for (BonjourDiscovery.DiscoveredDevice d : list) {
             if (d.deviceId == null || d.deviceId.isEmpty()) continue;
-            KnownPeers.updateAddress(this, d.deviceId, d.host, d.port);
+            KnownPeers.updateAddress(this, d.deviceId, d.host, d.port, d.appInstanceId);
         }
     }
 

@@ -83,7 +83,7 @@ public final class SyncService extends Service {
                     // No-op when the row already points here, so the periodic
                     // re-announce does not rewrite preferences.
                     KnownPeers.updateAddress(SyncService.this, d.deviceId,
-                            d.host, d.port);
+                            d.host, d.port, d.appInstanceId);
                 }
             }
         });

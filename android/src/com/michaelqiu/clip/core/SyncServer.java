@@ -472,6 +472,25 @@ public final class SyncServer {
                 d.source = o.optString("source", "");
                 d.createTime = o.optLong("createTime", System.currentTimeMillis());
                 d.remote = true;
+                // The same paste can arrive twice: the device that made the copy
+                // pushes it here, and another peer that also received it relays
+                // it on. Without a check the list showed one copy as two
+                // entries, and the clipboard was rewritten twice.
+                boolean duplicate = false;
+                synchronized (inbox) {
+                    for (PasteData e : inbox) {
+                        if (e.id == d.id) { duplicate = true; break; }
+                        if (item.hash != null && item.hash.equals(e.hash)
+                                && Math.abs(e.createTime - d.createTime) < 2000) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                }
+                if (duplicate) {
+                    Log.i(TAG, "dropping duplicate paste " + d.id);
+                    return HttpResponse.ok("\"ok\"");
+                }
                 synchronized (inbox) { inbox.add(0, d); }
                 // The pasteboard list is what the user sees, so a push lands
                 // there too and survives a restart.

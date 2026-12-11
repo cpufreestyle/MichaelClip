@@ -34,8 +34,23 @@ enum KnownPeers {
     }
 
     static func record(_ peer: Peer) {
+        // A caller that carries no token must not wipe what an earlier pairing
+        // established. Dropping the old row outright silently unpaired devices:
+        // handleTrust records the peer it just granted, and that path has no
+        // token to offer (the token it mints is for the peer's inbound requests,
+        // not ours), so every inbound pairing from a peer erased the credential
+        // this device uses to push back to it, and all later pushes were
+        // answered 403. Mirrors Android's Peer.merge.
+        let previous = all.first { $0.deviceId == peer.deviceId }
+        var incoming = peer
+        if (incoming.peerToken ?? "").isEmpty, let held = previous?.peerToken, !held.isEmpty {
+            incoming.peerToken = held
+        }
+        if incoming.appInstanceId.isEmpty, let held = previous?.appInstanceId, !held.isEmpty {
+            incoming.appInstanceId = held
+        }
         var list = all.filter { $0.deviceId != peer.deviceId }
-        list.insert(peer, at: 0)
+        list.insert(incoming, at: 0)
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }
@@ -61,8 +76,13 @@ enum KnownPeers {
             }) ?? rows.firstIndex(where: { $0.host == host && $0.port == port })
         }
         guard let idx else { return }
+        // An empty token is "nothing to record", not "erase what we hold".
+        // Unpairing is forget()'s job; a pairing response that simply carried no
+        // token used to blank a working credential here and leave the device
+        // permanently 403.
+        guard !token.isEmpty else { return }
         var list = all
-        list[idx].peerToken = token.isEmpty ? nil : token
+        list[idx].peerToken = token
         // Record the identity alongside the token, so a later lookup by
         // address can find the token even if the address changed.
         if !peerAppInstanceId.isEmpty {
@@ -132,11 +152,23 @@ enum KnownPeers {
     }
 
     /// Updates just the address of an existing entry, keeping the rest intact.
-    static func updateAddress(deviceId: String, host: String, port: Int) {
+    static func updateAddress(deviceId: String, host: String, port: Int,
+                              appInstanceId discoveredAppId: String = "") {
         // Match by device id, and fall back to app instance id: pairings made
         // before identity was recorded keyed the row by its address.
+        //
+        // The two identifiers are not interchangeable. A row is usually keyed by
+        // the peer's app instance id, while discovery reports the peer's device
+        // id, which is a different value on Android (a lowercase UUID against the
+        // upper-cased app instance id). Matching on the device id alone meant a
+        // peer that changed address - a phone reconnecting to Wi-Fi - was never
+        // refreshed, and every push kept going to its dead IP while discovery
+        // showed the live one.
         guard let idx = all.firstIndex(where: {
-            $0.deviceId == deviceId || $0.appInstanceId == deviceId
+            $0.deviceId == deviceId
+                || $0.appInstanceId == deviceId
+                || (!discoveredAppId.isEmpty
+                    && ($0.appInstanceId == discoveredAppId || $0.deviceId == discoveredAppId))
         }) else { return }
         var list = all
         list[idx].host = host

@@ -23,16 +23,23 @@ enum PushProblem: Equatable {
 final class SyncHealth: ObservableObject {
     static let shared = SyncHealth()
 
-    /// host -> last problem. A host is absent once a push to it succeeds, so a
-    /// transient network failure clears itself on the next good copy.
+    /// Peer identity -> last problem. A peer is absent once a push to it
+    /// succeeds, so a transient network failure clears itself on the next good
+    /// copy.
+    ///
+    /// Keyed by identity, not by address: the device card is built from what
+    /// discovery reports, and discovery may already know a fresher address than
+    /// the row the push used. Keying by host made the warning invisible exactly
+    /// when the stored address had gone stale - the common case after a peer
+    /// reconnected to another network.
     @Published private(set) var problems: [String: PushProblem] = [:]
 
-    func record(_ problem: PushProblem, host: String) {
-        if problems[host] != problem { problems[host] = problem }
+    func record(_ problem: PushProblem, identity: String) {
+        if problems[identity] != problem { problems[identity] = problem }
     }
 
-    func clear(host: String) {
-        if problems[host] != nil { problems.removeValue(forKey: host) }
+    func clear(identity: String) {
+        if problems[identity] != nil { problems.removeValue(forKey: identity) }
     }
 }
 
@@ -86,20 +93,28 @@ final class PasteRelay {
                         port: peer.port,
                         originId: origin
                     )
-                    SyncHealth.shared.clear(host: peer.host)
+                    SyncHealth.shared.clear(identity: Self.identity(of: peer))
                 } catch let error as SyncError {
                     if case .notPaired = error {
-                        SyncHealth.shared.record(.notPaired, host: peer.host)
+                        SyncHealth.shared.record(.notPaired, identity: Self.identity(of: peer))
                     } else {
-                        SyncHealth.shared.record(.unreachable, host: peer.host)
+                        SyncHealth.shared.record(.unreachable, identity: Self.identity(of: peer))
                     }
                     NSLog("MichaelClip: relay push to \(peer.host):\(peer.port) failed: \(error)")
                 } catch {
-                    SyncHealth.shared.record(.unreachable, host: peer.host)
+                    SyncHealth.shared.record(.unreachable, identity: Self.identity(of: peer))
                     NSLog("MichaelClip: relay push to \(peer.host):\(peer.port) failed: \(error)")
                 }
             }
         }
+    }
+
+    /// The stable key for a peer row: its app instance id when recorded, and
+    /// its address only as a last resort for legacy rows.
+    static func identity(of peer: KnownPeers.Peer) -> String {
+        if !peer.appInstanceId.isEmpty { return peer.appInstanceId }
+        if !peer.deviceId.isEmpty { return peer.deviceId }
+        return peer.host
     }
 
     /// Addresses that belong to this machine.

@@ -209,6 +209,16 @@ private struct DeviceCard: View {
         device.resolvedHost ?? device.endpoint.endpointInfo.pickBestHost() ?? "127.0.0.1"
     }
 
+    /// The same key the relay records problems under. Discovery may report a
+    /// fresher address than the stored row the push used, so matching on host
+    /// would hide the warning exactly when the row has gone stale.
+    private var peerIdentity: String {
+        let appInstanceId = device.endpoint.appInfo.appInstanceId
+        if !appInstanceId.isEmpty { return appInstanceId }
+        let deviceId = device.endpoint.endpointInfo.deviceId
+        return deviceId.isEmpty ? host : deviceId
+    }
+
     private var port: Int {
         // The port the peer advertises, not the ephemeral local port of the
         // connection we happened to open.
@@ -234,7 +244,7 @@ private struct DeviceCard: View {
                 }
                 Spacer(minLength: 0)
                 Circle()
-                    .fill(health.problems[host] == nil
+                    .fill(health.problems[peerIdentity] == nil
                           ? SemanticColorGroup.success(scheme).color
                           : SemanticColorGroup.warning(scheme).color)
                     .frame(width: 8, height: 8)
@@ -243,7 +253,7 @@ private struct DeviceCard: View {
             // A peer that refuses our pushes has no record of this device, and
             // nothing else in the UI says so: the copy simply never shows up on
             // the other side. Say it where the device is listed.
-            if let problem = health.problems[host] {
+            if let problem = health.problems[peerIdentity] {
                 Label(problem == .notPaired ? L10n.syncNotPairedHere : L10n.syncUnreachable,
                       systemImage: "exclamationmark.triangle.fill")
                     .font(AppFont.propertyText(scheme))

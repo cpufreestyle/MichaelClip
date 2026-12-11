@@ -175,16 +175,26 @@ public final class KnownPeers {
      * every push fail with a connection error until the user re-pairs.
      */
     public static void updateAddress(Context c, String deviceId,
-                                     String host, int port) {
-        if (deviceId == null || deviceId.isEmpty()) return;
+                                     String host, int port, String appId) {
+        if ((deviceId == null || deviceId.isEmpty())
+                && (appId == null || appId.isEmpty())) return;
         java.util.List<Peer> current = all(c);
         // Rows keyed by device id match directly; rows recorded before
         // identity was stored are keyed by address and matched by their
         // app instance id instead.
+        //
+        // The discovered device id and the row's identity are different values
+        // on Android: a peer advertises its device id as a lowercase UUID while
+        // the row is keyed by its app instance id. Matching only on the device
+        // id meant a peer that changed address - a phone reconnecting to Wi-Fi -
+        // was never refreshed, and every push kept going to its dead IP.
         int target = -1;
         for (int i = 0; i < current.size(); i++) {
             Peer p = current.get(i);
-            if (p.deviceId.equals(deviceId) || p.appInstanceId.equals(deviceId)) {
+            if ((deviceId != null && !deviceId.isEmpty()
+                        && (p.deviceId.equals(deviceId) || p.appInstanceId.equals(deviceId)))
+                    || (appId != null && !appId.isEmpty()
+                        && (p.appInstanceId.equals(appId) || p.deviceId.equals(appId)))) {
                 target = i;
                 break;
             }

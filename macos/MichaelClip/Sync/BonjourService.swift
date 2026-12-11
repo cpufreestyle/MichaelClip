@@ -277,7 +277,8 @@ private extension BonjourService {
                     // network) keeps its device id, so refresh the remembered
                     // row instead of leaving pushes pointed at a dead IP.
                     KnownPeers.updateAddress(deviceId: info.endpointInfo.deviceId,
-                                             host: host, port: Int(info.endpointInfo.port))
+                                             host: host, port: Int(info.endpointInfo.port),
+                                             appInstanceId: info.appInfo.appInstanceId)
                     let device = DiscoveredDevice(endpoint: info, resolvedHost: host, resolvedPort: Int(info.endpointInfo.port))
                     if let idx = self.discovered.firstIndex(where: { $0.id == device.id }) {
                         self.discovered[idx] = device

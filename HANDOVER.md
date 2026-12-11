@@ -2630,3 +2630,77 @@ Mac 复制一条 → 手机            : 份数 1（新 APK 已装，含 §45/§
   `8.0.0-rtm.23504.7`）。
 - 上一条提交 `ec6d59a` 作者被误写成 `QwenWork <qwenwork@local>`，纠正需 amend + 强推，
   未擅自执行。
+
+---
+
+## 49. 「249 收不到我的复制」：我上一轮改动引入的回归 + 两个连带缺陷（2026-12-11）
+
+### 49.1 直接原因（我的回归）
+
+`.249` 上线后 Mac 仍不推过去。查 `mc.knownPeers`：`6786D96C…` 行的 **`peerToken` 变成 NONE**
+（前一天 16:53 还是 `7aa1ea50…`，且我一直用它成功拉取 .249 收件箱）。
+
+根因是 §45 修复的副作用：macOS `KnownPeers.record` 的实现是
+
+```swift
+var list = all.filter { $0.deviceId != peer.deviceId }   // 先删旧行
+list.insert(peer, at: 0)
+```
+
+即**整行替换**。我把 `handleTrust` 改成传 `peerToken: nil` 之后，任何一次对端入站配对
+都会把该行原有的正确凭证一起删掉 —— 于是 Mac→.249 全变 403。安卓的 `Peer.merge`
+早就为此写了防护并在注释里点名（「空值覆盖会把已建立的凭证抹掉，静默解除配对」），
+macOS 没有对应逻辑。
+
+已修两处抹除路径：
+- `record()`：新行 `peerToken` 为空时保留旧行的值（`appInstanceId` 同理）。
+- `savePeerToken()`：`token.isEmpty` 直接返回，不再写 nil；解除配对是 `forget()` 的职责。
+
+`.249` 的凭证已手工补回（`7aa1ea50…`），实测 Mac→.249 恢复为 **1 份**。
+
+注意：`.249` 的 2.2.2 构建**没有** `/sync/token`（实测 404），所以它一旦被抹掉无法自愈，
+只能靠新包 —— 见 §47.4。
+
+### 49.2 连带缺陷一：对端换 IP 后，行永远停在旧地址
+
+`BonjourService.swift:279` 用 `info.endpointInfo.deviceId` 调 `updateAddress`，
+而行的 `deviceId`/`appInstanceId` 存的是 **appInstanceId**。手机这两个值不同
+（设备 UUID `400d7bc2…` vs appInstanceId `37B95E3E…`）→ 永不命中 → 手机从
+`172.16.20.134` 换到 `172.16.20.252` 后，Mac 的行仍指向死地址。
+
+当时手机「还能收到」，其实是 **Mac → .249 → 手机** 绕路送到的（我实测过：行是 .134、
+`.134` 无响应，条目却出现在 `.252`）。
+
+`updateAddress` 增加 `appInstanceId` 参数并同时匹配；macOS 的 Bonjour 调用点与安卓
+`SyncService` / `DevicesActivity` 两处调用点都补传（安卓 `DiscoveredDevice` 本就带该字段）。
+
+实测：新构建启动 25 秒后，手机行自动从 `172.16.20.134` 变为 `172.16.20.252`。
+
+### 49.3 连带缺陷二：告警键与卡片查询键不一致（我 §47 埋的）
+
+`SyncHealth` 按 `peer.host`（行里的地址）记录，`DeviceCard` 按**发现到的地址**查
+→ 恰好是「行已过期」这种最需要提示的情况下查不到。改为两端统一按身份键
+（`appInstanceId` → `deviceId` → host 逐级回退，`PasteRelay.identity(of:)`）。
+
+### 49.4 连带缺陷三：安卓接收端不去重，绕路导致同一条显示两份
+
+修好地址后手机出现 **份数 2 / id 1**：Mac 直推 + `.249` 转发，同一条到两次。
+macOS 的 `PasteStore.add` 有 2 秒同 id/同 hash 窗口，安卓 `handlePaste` 没有。
+现在入站先查 inbox：同 `id` 或同 `hash` 且 `createTime` 相差 <2000ms 即丢弃并记日志。
+
+### 49.5 实测汇总（12-11 11:14）
+
+```
+Mac 复制 DEDUP-111420
+  手机 172.16.20.252 : 份数 1 / id 1     日志: dropping duplicate paste 1796958860135
+  单位 172.16.20.249 : 份数 1
+设备页无告警（推送成功）；手机行已跟随到 .252
+```
+
+三端构建全部通过；新 APK 已装到三星。
+
+### 49.6 仍未验证
+
+- 手机→Mac 真机复制（手机自 11:04 起没再产生本地复制，§48 的自动恢复链仍未在真机上跑通过）。
+- 手机→Windows：`.249` 旧构建对第三方来源 403，需新包。
+- iOS 端与 macOS 共享源码，§49.1/49.2 的修复一并生效，但没在 iOS 真机验证。
