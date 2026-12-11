@@ -351,6 +351,13 @@ public sealed class MdnsBrowser : IDisposable
             {
                 devices[device.Id] = device;
             }
+            // Discovery owns addresses: a peer that reconnected to another
+            // network must have its remembered row follow, or every push to it
+            // keeps going to the old IP. The inbound push path no longer writes
+            // addresses at all, because for a relayed item the id in the payload
+            // is the author rather than the machine that connected.
+            KnownPeers.UpdateAddress(info.EndpointInfo.DeviceId,
+                device.ResolvedHost, device.ResolvedPort, info.AppInfo.AppInstanceId);
             Log.Info($"mDNS found {info.EndpointInfo.DeviceName} at {device.ResolvedHost}:{device.ResolvedPort}");
             DevicesChanged?.Invoke();
         }

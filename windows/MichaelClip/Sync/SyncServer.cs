@@ -386,6 +386,23 @@ public sealed class SyncServer : IDisposable
                 Remote = true
             };
 
+            // The same paste can arrive twice: once from the device that made
+            // the copy and once relayed by a third peer that also received it.
+            // Without a check the list showed one copy as two entries. Mirrors
+            // the macOS PasteStore window and the Android receive path.
+            lock (gate)
+            {
+                foreach (var e in inbox)
+                {
+                    if (e.Id == data.Id
+                        || (!string.IsNullOrEmpty(hash) && e.Hash == hash
+                            && Math.Abs(e.CreateTime - data.CreateTime) < 2000))
+                    {
+                        Log.Info($"dropping duplicate paste {data.Id}");
+                        return (200, ""ok"");
+                    }
+                }
+            }
             lock (gate) { inbox.Insert(0, data); }
             // The pasteboard list is what the user sees, so a push lands there
             // too and survives a restart.

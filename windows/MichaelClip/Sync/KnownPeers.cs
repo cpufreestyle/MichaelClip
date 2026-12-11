@@ -105,14 +105,22 @@ public static class KnownPeers
     /// Points a remembered row at a freshly discovered address. A laptop that
     /// changes IP keeps its device id, and the stale row otherwise makes every
     /// push fail with a connection error until the user re-pairs.
-    public static void UpdateAddress(string deviceId, string host, int port)
+    public static void UpdateAddress(string deviceId, string host, int port,
+                                     string? appId = null)
     {
-        if (string.IsNullOrEmpty(deviceId)) return;
+        if (string.IsNullOrEmpty(deviceId) && string.IsNullOrEmpty(appId)) return;
         lock (Gate)
         {
             var list = Load();
+            // Discovery reports the peer's device id while rows are usually
+            // keyed by its app instance id, and on Android those differ.
+            // Matching only one of them left a peer that changed address
+            // pointing at a dead IP forever.
             var idx = list.FindIndex(p =>
-                p.DeviceId == deviceId || (!string.IsNullOrEmpty(p.AppInstanceId) && p.AppInstanceId == deviceId));
+                p.DeviceId == deviceId
+                || (!string.IsNullOrEmpty(p.AppInstanceId) && p.AppInstanceId == deviceId)
+                || (!string.IsNullOrEmpty(appId)
+                    && (p.AppInstanceId == appId || p.DeviceId == appId)));
             if (idx < 0) return;
             if (list[idx].Host == host && list[idx].Port == port) return;
             list[idx].Host = host;
@@ -145,18 +153,13 @@ public static class KnownPeers
             {
                 list[idx].DeviceId = appInstanceId;
             }
-            // The push also proves where the peer is now - unless it came from
-            // this machine. The app instance id in the payload is not
-            // authenticated (the credential is the token), so any local process
-            // holding a peer's token can claim to be that peer, and the row
-            // would be rewritten to 127.0.0.1. Every later push then hit our own
-            // server and the real device received nothing.
-            if (!host.StartsWith("127.") && host != "::1"
-                && (list[idx].Host != host || list[idx].Port != port))
-            {
-                list[idx].Host = host;
-                list[idx].Port = port;
-            }
+            // The address is deliberately not taken from the request. The id in
+            // the payload is the paste's author, which for a relayed item is not
+            // the machine that connected, so learning the address here recorded
+            // "A lives at B's IP" whenever a copy was relayed through a third
+            // device, and later pushes to A went to B with B's token. Addresses
+            // belong to UpdateAddress, which is driven by discovery and knows
+            // the endpoint it resolved.
             Save(list);
         }
         Log.Info($"peer at {host}:{port} identified as {appInstanceId}");

@@ -135,16 +135,21 @@ enum KnownPeers {
         // callbacks to that peer could never connect. The real port is
         // refreshed by discovery instead.
         //
-        // A loopback source is not proof of anything either. The payload's
-        // app instance id is not authenticated - the credential is the token -
-        // so any process on this machine that holds a peer's token can claim to
-        // *be* that peer, and the row would then be rewritten to 127.0.0.1.
-        // That is not where the peer lives: every later push aimed at it hit
-        // this machine's own server instead, and the real device stopped
-        // receiving anything. A stored non-loopback address is kept.
-        if list[idx].host != host, !host.hasPrefix("127."), host != "::1" {
-            list[idx].host = host
-        }
+        // The address is deliberately NOT taken from the request.
+        //
+        // The id in the payload is the paste's *author*, which for a relayed
+        // item is not the machine that just connected to us. Learning the
+        // address here therefore wrote "device A lives at B's IP" every time a
+        // copy was relayed through a third device, and later pushes aimed at A
+        // went to B - carrying B's token, which A rejected. Observed directly:
+        // the row for the Windows box at 172.16.20.249 ended up holding the
+        // phone's address and the phone's token, and the Windows box silently
+        // stopped receiving copies.
+        //
+        // Addresses belong to the discovery layer instead, which knows the
+        // endpoint it actually resolved (KnownPeers.updateAddress).
+        // Re-keying identity and keeping the stored token, below, is all this
+        // function does.
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }
