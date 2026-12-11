@@ -1,7 +1,11 @@
 # MichaelClip 交接文档
 
-最后更新：2026-12-09  |  仓库状态：main @ d06f320，已关联 GitHub 公开仓库；
-工作区有 5 个未提交文件（第 35 节：Windows 设置页悬停注释），未提交、未推送。
+最后更新：2026-12-11  |  仓库状态：main @ 8d187b3，工作区干净，`main = origin/main`，
+无未提交、无未推送（历史在 2026-12-11 被改写一次，见第 50 节）。
+
+> 本轮（12-10 ~ 12-11）连续排查「复制的内容收不到 / 收到的不是刚复制的」，
+> 共 8 个提交、修了 11 处缺陷，其中 2 处是本轮自己引入的回归。
+> **新会话请先读第 50 节快照**，再按需回看 §45–§49 的取证细节。
 
 ## 1. 项目是什么
 
@@ -9,7 +13,7 @@ MichaelClip 是跨 macOS / iOS / Android 三端的剪贴板同步工具，品牌
 由 CrossPaste 反编译启发而来，协议与原版保持互通（mDNS 服务类型、DTO 结构、
 ECDSA 配对全部对齐），但代码是独立实现。
 
-- 仓库根：`/Users/a1-6/MichaelClip`
+- 仓库根：`/Users/a1-6/AI Shared/repo/michaelclip-android`（2026-12 从 `/Users/a1-6/MichaelClip` 迁入，见提交 `b3982c4`）
 - Bundle ID：macOS `com.michaelqiu.clip`，iOS `com.michaelqiu.clip.ios`，Android `com.michaelqiu.clip`
 - 同步端口：13129（两端一致）
 - 签名：macOS Team 6U2DQJ6Z2N；iOS 同一 Team + `mc-ios.entitlements`；Android debug.keystore
@@ -123,7 +127,7 @@ Android↔Mac 双向配对实测：双向 `/sync/trust` 校验均返回 `"ok"`�
 
 - 引入规范的 `HttpResponse` 状态封装，Android 端服务端接口全面对齐标准 HTTP 状态码（200 OK、400 Bad Request、403 Forbidden、404 Not Found），错误不再全部冒充 200 返回。
 
-## 6. 剩余已知问题与限制
+## 6b. 剩余已知问题与限制（第二批，与上面 §6 标题重复，未合并）
 
 ### 6.1 iOS 端限制
 
@@ -2704,3 +2708,105 @@ Mac 复制 DEDUP-111420
 - 手机→Mac 真机复制（手机自 11:04 起没再产生本地复制，§48 的自动恢复链仍未在真机上跑通过）。
 - 手机→Windows：`.249` 旧构建对第三方来源 403，需新包。
 - iOS 端与 macOS 共享源码，§49.1/49.2 的修复一并生效，但没在 iOS 真机验证。
+
+---
+
+## 50. 2026-12-11 交接快照（新会话先读这节）
+
+### 50.1 仓库状态
+
+- `main = origin/main = 8d187b3`，工作区干净（除本次文档提交）。
+- **历史被改写过一次**：`ec6d59a` 的 author 被误写成 `QwenWork <qwenwork@local>`，
+  12-11 用 `git filter-branch` 只改 author 后 `--force-with-lease` 推送。
+  旧 `753c606 / c8e8c2f / ec6d59a` → 新 `2eb5e74 / 2273e83 / 2c107ff`，
+  树对象一致（`b29ca4b…`），内容零差异。
+  本地留有备份分支 **`backup/pre-author-fix` → `753c606`**（未推远端）。
+  ⚠️ 若别的机器上还有旧 sha 的 main，需 `git fetch && git reset --hard origin/main`，
+  否则下次 push 会把旧三条重新带回去造成重复。
+
+### 50.2 本轮提交（12-10 ~ 12-11，按时间）
+
+| 提交 | 内容 |
+|---|---|
+| `dae97a8` | macOS 自动更新检查（GitHub Releases）+ 关于页入口 |
+| `2a36a94` | 更新可用性加平台门控（win-only release 不再误导 Mac 用户） |
+| `d910f22` | macOS 菜单栏改用 SwiftUI `.commands` 接管 |
+| `6fb7851` | 安卓 `pollChange()`：判定与取值同一次读取 |
+| `ed7e922` | Mac 同类双读 + 两端轮询间隔缩短（0.35→0.12s / 400→150ms） |
+| `0045bbb` | 文档：`windows/publish/` 是 2.2.0 过期产物，别拿去升级 |
+| `2c107ff` | relay 按 host:port 折叠一次投递；拒绝回环覆盖对端地址 |
+| `2273e83` | 安卓 handleTrust 不再摧毁凭证；三端 `/sync/token` 门槛放宽 |
+| `2eb5e74` | 文档：图片拉不到字节的真因 |
+| `8d187b3` | `record()` 保留旧 token；地址刷新匹配双 id；告警按身份键；安卓入站去重 |
+
+### 50.3 设备与凭证现状
+
+| 设备 | appInstanceId | 当前地址 | 版本 | 备注 |
+|---|---|---|---|---|
+| MacBook Pro（本机） | `933C3D13…` | `172.16.20.247` | 2.2.0 | 部署在 `~/Desktop/MichaelClip.app`（12-11 11:13 构建） |
+| 三星 SM-S9380 | `37B95E3E…` | **`172.16.20.252`**（曾 `.134`） | 2.2.0 | 新 APK 已装；IME 已 enable 但非默认（默认 honeyboard） |
+| Windows「单位」 | `6786D96C…` | `172.16.20.249` | **2.2.2** | **无 `/sync/token`**（404）→ 凭证被抹后无法自愈 |
+| Windows（另一台） | `393F59AA…` | `172.16.20.248` | 未知 | 本轮全程不可达 |
+
+凭证存放位置（**不要把完整值写进文档**）：
+
+- Mac → 对端用的出站 token：`UserDefaults` 域 `com.michaelqiu.clip` 的
+  `mc.knownPeers` 每行 `peerToken`（沙盒容器 `~/Library/Containers/com.michaelqiu.clip/Data`）。
+  当前值：手机 `aea0bf71…`、单位 `7aa1ea50…`（后者是 12-11 手工补回的）。
+- Mac 校验入站用：同域 `mc.peerTokens`；`mc.trustedPeers` **只有** `393F59AA…`
+  （与 peerTokens 不一致，正是 §48.3 的成因）。
+- 手机 → Mac 的凭证：手机 SharedPreferences `michaelclip.peertokens` / 已知设备表，
+  release 包不可 `run-as`，只能经 HTTP 侧证。
+
+### 50.4 投递状态（截至 12-11 11:15）
+
+| 方向 | 状态 | 依据 |
+|---|---|---|
+| Mac → 手机 | ✅ 实测 1 份 | `DEDUP-111420` 手机 1 份/1 id，日志 `dropping duplicate paste` |
+| Mac → 单位(.249) | ✅ 实测 1 份 | `DIRECT-…`/`DEDUP-…` 各 1 份 |
+| 手机 → Mac | ⚠️ **真机未跑通** | 协议层已证明 `/sync/token` 返回 200 + 正确凭证；手机 11:04 后无真实本地复制 |
+| Windows → Mac | ⚠️ 接收端已验证 | 以 `6786D96C…` 身份推送 → Mac 存为 `remote=true` 并转发到手机 |
+| 手机 → Windows | ❌ 不通 | .249 旧构建对第三方来源 403，需新包 |
+| 图片/文件类 | ⚠️ 服务端正常、客户端待验 | Mac `/pull/file` 正确凭证 200（101761 B base64 / 原图 74969 B）；错误凭证 403 |
+
+### 50.5 待用户操作（按优先级）
+
+1. **手机上复制一次**（最好快速连复制两段）→ 验证 §48 的手机→Mac 自动恢复链在真机生效。
+2. **在 .249 上复制一次** → 验证 Windows→Mac 真机方向。
+3. **在 Windows 上出包并更新 .249**：`dotnet publish -c Release -r win-x64 --self-contained true -o windows/publish`。
+   本机出不了（§47.4：唯一可用 SDK 把 WindowsDesktop 引用包版本写死为已下架的 `8.0.0-rtm.23504.7`）。
+4. 手机→Windows 需 .249 换包后重测。
+
+### 50.6 陷阱清单（踩过的，别再踩）
+
+- **`windows/publish/` 是 2.2.0 旧包**（无 `/sync/token`、无 UpdateChecker），
+  拿它覆盖 .249 会**降级**。见 §46.6。
+- **`mc.trustedPeers` 与 `mc.peerTokens` 会各自漂移**，入站鉴权看后者、
+  （改前）`/sync/token` 只看前者。已放宽为「任一即可」，见 §48.3。
+- **§8.7 的修复已被推翻**：当年结论是「配对行改用 `endpointInfo.deviceId` 作键」，
+  而现在行按 **appInstanceId** 建 —— 因为 `PairingClient.trust` 的调用方只传
+  `peerAppInstanceId`、不传 `peerDeviceId`，于是 `rowId` 落到 appInstanceId。
+  手机报的 `deviceId`（小写 UUID）与行键永不相等 → 换 IP 后地址修不回来（§49.2）。
+  本轮是**加宽匹配**（两个 id 都认）治了症状；**正解是恢复 §8.7 的键选择**，
+  即配对时传 `peerDeviceId`，让行键与发现报告的设备 id 一致。
+- **从本机冒充对端身份推送会污染配对表**（`adoptPeerAppInstanceId` 按来源地址改行）。
+  已加「回环不覆盖」护栏，但**跨机冒充仍可能改坏地址**，测试时慎用。
+- **BSD `date +%s%3N` 不产出毫秒**，会拼出非法 JSON；构造测试载荷用 python。
+- **App 重启后 3~5 秒内的复制会被跳过**（启动基线），实测因此误判过一次「没收到」。
+- **SwiftUI 内容对 AppleScript/AX 极不透明**：`set value` 能写进 AX 但 `@State` 不绑定，
+  合成点击不聚焦 → 设备页那个配对码输入框无法用脚本驱动。本轮 Mac 侧配对是用
+  与 `PairingClient.trust` 等价的请求完成的（未走 UI），这点在 §45.1 已注明。
+- **`computer_use` MCP 在本会话不可执行**（catalog 列出但调用报 NoSuchTool）。
+- **手机 release 包不可 `run-as`**，且该机型 `adb shell cmd clipboard` 返回
+  `No shell command implementation` → 无法从 adb 写手机剪贴板。
+- 安卓 `handleTrust` 记录行时**必须传空 token**（§48.2），否则摧毁既有凭证。
+- macOS `KnownPeers.record` 是整行替换，**必须保留旧 token**（§49.1）。
+
+### 50.7 已知未修
+
+- 图片/文件同步的**客户端侧**未端到端验证（服务端 `/pull/file` 正常）。
+- macOS 版本号仍 2.2.0，未与 Windows 2.2.2 对齐；且从未发布过任何 mac 安装包
+  （§43 的平台门控因此对 Mac 恒显示「已是最新」）。
+- iOS 端与 macOS 共享源码，§48/§49 的修复一并生效，但**未在 iOS 真机验证**。
+- `.keyboardShortcut`（§44）与 `ShortcutListener` 全局钩子是否会重复触发，仍未测。
+- 文档本身：§6 标题重复（已就地标注为 `6b`，未合并）；§36–§42 编号有跳跃/缺失。
