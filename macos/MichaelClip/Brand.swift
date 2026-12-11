@@ -21,7 +21,7 @@ enum Brand {
     static let tagline = "跨设备剪贴板同步工具"
 
     /// Version shown in About and the update checker.
-    static let version = "2.2.0"
+    static let version = "2.2.2"
     static let revision = "2544"
 
     /// Support destinations (replace with your own).

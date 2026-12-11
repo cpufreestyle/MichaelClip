@@ -33,3 +33,6 @@ windows/publish/
 
 # 会话/本地工作区数据（工作记忆、临时产物），不进仓库
 .workbuddy/
+
+# macOS release artifact staged for distribution
+MichaelClip-*-mac.zip
