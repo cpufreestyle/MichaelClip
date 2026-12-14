@@ -399,7 +399,7 @@ public sealed class SyncServer : IDisposable
                             && Math.Abs(e.CreateTime - data.CreateTime) < 2000))
                     {
                         Log.Info($"dropping duplicate paste {data.Id}");
-                        return (200, ""ok"");
+                        return (200, "ok");
                     }
                 }
             }

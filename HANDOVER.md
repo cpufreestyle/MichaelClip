@@ -2852,3 +2852,31 @@ Mac 复制 DEDUP-111420
 3. 旧版本只能从 GitHub Releases（官方 zip）或重新构建获得，**不能**用 git 恢复 publish。
 
 > 本节纠正了早期 HANDOVER 里「发布 16:45 产物」的陈述——那是 v2.2.1 时代产物，已被覆盖。
+
+**16:54 Release v2.2.2 已发布**：`https://github.com/cpufreestyle/MichaelClip/releases/tag/v2.2.2`
+
+- 提交 `2f2ca20`（12 文件，511 insertions）；`main = origin/main = v2.2.2 = 2f2ca20`，工作区干净。
+- 版本号 `Brand.cs` 与 `MichaelClip.csproj` 均升到 2.2.2——必须与 tag 同号，否则自动更新检测永远显示「已是最新」。
+- 资产 `MichaelClip-2.2.2-win-x64.zip`（72375567 字节）；包内 `MichaelClip.dll` 334336 字节（16:49:51），字节搜索确认含 2.2.2 与更新文案、不含 2.2.1。
+- 推送时代理 `127.0.0.1:62162` 报 502（带/不带都失败）；`env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY` 直连重试第 1 次成功。gh 创建 Release 同样需直连。
+- 旧包移到 `%TEMP%\michaelclip-publish-old-*`。
+
+## 52. 设备「正在解析端口…」死状态修复（2026-12-14）
+
+**用户现象**：截图里 `michael的MacBook Pro / 172.16.20.247 · 正在解析端口…` 一直不变，配对/发送按钮灰色不可用。
+
+**根因**（实测）：Mac 主机在线（ping 7ms / TTL 64），但同步服务端口全部不通——13129 是 RST「积极拒绝」，49152-49156 + 60000 等被防火墙丢包（SYN timeout）。设备靠 UDP 广播 `MICHAELCLIP-DISCOVER-V1|name` 被发现，但广播不带端口，Windows 只能盲扫 11 个候选端口的 `/sync/syncInfo`；全失败后 `BroadcastPeer.Port` 停在 0，UI 把它当成「仍在解析」，于是永远卡住、配对按钮 `Visibility=Collapsed`。这是失败态没传给 UI 的产品缺陷，不是发现协议坏了。
+
+**修复**（Windows 端 6 文件）：
+- `Sync/BroadcastDiscovery.cs`：`BroadcastPeer` 加 `ResolveFailed` 标志；11 端口全失败后置位并 `PeersChanged`，成功时清除；新增 `RetryResolve(name)` 跳过节流立即重扫；失败后冷却从 5s 提到 20s（11 端口 × 1s，5s 一轮永远扫不完且刷日志），探针包保留标志不来回翻转。
+- `Views/MainWindow.xaml.cs`：失败态红点 + `host · 未找到同步服务 · 点此诊断`，右侧「诊断」（填入 IP 并跑 `RunDiagnosticsAsync`）与「重试连接」按钮；`DeviceListSignature` 纳入标志确保列表重建；新增 `--shot-delay <秒>` 配合 `--shot` 捕捉延迟出现的状态。
+- `L10n.cs`：`PortUnreachable` / `RetryResolve` 双语。
+- `Sync/PasteRelay.cs`：中转推送失败后 60s 退避（死 peer  causes 每 2.3s 一条 WARN），恢复后自动清除；纯函数 `IsCoolingDown` 供测试。
+- `tests/DiscoveryStateTests.csproj/.cs`：15 条断言（三态区分、with 表达式保字段、相等性、退避边界）；`build.sh` 加入清单。
+- `App.xaml.cs`：`ShotDelaySeconds` 参数。
+
+**实测**：build 0 警告 0 错误；DiscoveryStateTests ALL PASS（15 条）；发布版 20s 延迟截图 `C:\Users\qm081\WorkBuddy\spaces\2026_11_30_15-57-40\discovery-failed-publish-final.png`（59456 字节）确认红点 + 「未找到同步服务 · 点此诊断」+ 诊断/重试按钮；健康设备 `单位 172.16.20.249:13129` 仍绿点正常显示配对/发送；20s 窗口内 `push failed` 从每条剪贴板一条降到 0。
+
+**重要**：`172.16.20.247` 的同步服务本身没起来/被拦，Windows 侧修复只是把死状态变成可诊断可重试，真正要恢复同步需在 Mac 上执行诊断报告里的步骤（本地网络权限、防火墙允许传入、⌘Q 完全重启、`lsof -nP -iTCP:13129 -sTCP:LISTEN` 确认监听）。
+
+**状态**：8 个文件 + 2 个新测试文件未提交、未推送；publish 已更新（dll 338944 字节，12/14 13:47:12）。

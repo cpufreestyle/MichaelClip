@@ -33,9 +33,18 @@ public sealed class BroadcastDiscovery : IDisposable
     /// At most one port resolve per peer inside this window.
     private const int ResolveThrottleSeconds = 5;
 
+    /// A peer whose service is down gets a longer cooldown: a full sweep is
+    /// 11 ports x 1 s, so re-running it on every 5 s UDP probe never finishes
+    /// and floods the log. An explicit RetryResolve still bypasses this.
+    private const int FailedResolveCooldownSeconds = 20;
+
     public event Action? PeersChanged;
 
-    public sealed record BroadcastPeer(string Name, string Host, int Port);
+    /// ResolveFailed distinguishes "still looking" from "looked and found
+    /// nothing". Without it the UI shows "resolving port…" forever for a peer
+    /// whose sync service is down, which looks like a hang and hides the fact
+    /// that the user can diagnose or retry.
+    public sealed record BroadcastPeer(string Name, string Host, int Port, bool ResolveFailed = false);
 
     public void Start()
     {
@@ -110,17 +119,28 @@ public sealed class BroadcastDiscovery : IDisposable
                 var now = DateTime.UtcNow;
                 lock (gate)
                 {
-                    if (lastResolve.TryGetValue(peerName, out var last) &&
-                        (now - last).TotalSeconds < ResolveThrottleSeconds)
+                    if (lastResolve.TryGetValue(peerName, out var last))
                     {
-                        continue;
+                        var alreadyFailed = found.TryGetValue(peerName, out var failedPeer)
+                            && failedPeer.ResolveFailed;
+                        var window = alreadyFailed ? FailedResolveCooldownSeconds : ResolveThrottleSeconds;
+                        if ((now - last).TotalSeconds < window) continue;
                     }
                     lastResolve[peerName] = now;
                     var existing = found.TryGetValue(peerName, out var cur) ? cur : null;
-                    if (existing == null || existing.Port == 0 || existing.Host != host)
+                    // Keep ResolveFailed across probes: otherwise every packet
+                    // flips the row back to "resolving" and re-fires the UI.
+                    if (existing == null)
                     {
                         found[peerName] = new BroadcastPeer(peerName, host, 0);
                     }
+                    else if (existing.Host != host || (existing.Port > 0 && !existing.ResolveFailed))
+                    {
+                        // Address changed, or a resolved peer moved: clear stale state.
+                        found[peerName] = new BroadcastPeer(peerName, host, 0);
+                    }
+                    // Port == 0 (failed or in-flight): leave the existing record
+                    // and its ResolveFailed flag untouched.
                 }
                 lock (gate)
                 {
@@ -173,6 +193,7 @@ public sealed class BroadcastDiscovery : IDisposable
                 var resolvedHost = info.EndpointInfo.PickBestHost() ?? host;
                 var signature = $"{resolvedHost}:{port}";
                 bool changed;
+                bool stateChanged;
                 lock (gate)
                 {
                     // The UDP probe fires constantly; only log the first
@@ -180,11 +201,14 @@ public sealed class BroadcastDiscovery : IDisposable
                     // still fires every time so the UI stays in sync.
                     changed = !lastResolvedLog.TryGetValue(peerName, out var previous)
                         || previous != signature;
+                    stateChanged = !found.TryGetValue(peerName, out var old)
+                        || old.Port != port || old.Host != resolvedHost || old.ResolveFailed;
                     lastResolvedLog[peerName] = signature;
                     found[peerName] = new BroadcastPeer(peerName, resolvedHost, port);
+                    lastResolve.Remove(peerName); // recovered: allow an immediate future retry
                 }
                 if (changed) Log.Info($"resolved peer {peerName} at {resolvedHost}:{port}");
-                PeersChanged?.Invoke();
+                if (stateChanged) PeersChanged?.Invoke();
                 return;
             }
             catch (Exception ex)
@@ -192,7 +216,43 @@ public sealed class BroadcastDiscovery : IDisposable
                 Log.Warn($"port probe {host}:{port} failed: {ex.Message}");
             }
         }
+        // Mark the peer as failed (instead of leaving Port == 0, which the UI
+        // reads as "still resolving"). Only notify when the state actually
+        // flips so a peer that is down does not rebuild the list every five
+        // seconds; the next UDP probe still retries, and will clear this flag
+        // the moment the service answers again.
+        lock (gate)
+        {
+            if (!found.TryGetValue(peerName, out var cur) || cur.Host != host)
+            {
+                found[peerName] = new BroadcastPeer(peerName, host, 0, ResolveFailed: true);
+            }
+            else if (!cur.ResolveFailed)
+            {
+                found[peerName] = cur with { ResolveFailed = true };
+            }
+            else
+            {
+                return; // already failed and UI already told
+            }
+        }
         Log.Warn($"could not resolve sync port for {peerName} at {host}");
+        PeersChanged?.Invoke();
+    }
+
+    /// Forces an immediate port re-resolve for a peer the user asked to retry.
+    /// Discovery normally throttles probes to once per ResolveThrottleSeconds;
+    /// an explicit tap should bypass that window.
+    public void RetryResolve(string peerName)
+    {
+        string? host;
+        lock (gate)
+        {
+            if (!found.TryGetValue(peerName, out var peer)) return;
+            host = peer.Host;
+            lastResolve.Remove(peerName);
+        }
+        if (host is { Length: > 0 }) _ = ResolvePeerPortAsync(peerName, host);
     }
 
     private bool IsLocalAddress(IPAddress address)

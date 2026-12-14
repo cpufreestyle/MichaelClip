@@ -153,6 +153,9 @@ public static class L10n
     public static string SendFailed => T("Send failed", "发送失败");
     public static string SelectDeviceFirst => T("Select a device first", "请先选择设备");
     public static string ResolvingPort => T("resolving port…", "正在解析端口…");
+    public static string PortUnreachable => T("service unreachable · tap to diagnose",
+        "未找到同步服务 · 点此诊断");
+    public static string RetryResolve => T("Retry", "重试连接");
     public static string PortNotReady => T("Peer's sync port is not ready yet. Wait for discovery to finish and try again.", "对方同步端口尚未解析完成，请稍候重试。");
     public static string Forget => T("Forget", "忘记此设备");
 

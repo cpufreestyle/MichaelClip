@@ -16,6 +16,11 @@ public partial class App : Application
     /// capturing, so a section far down the page can be checked visually.
     public static bool ShotScrollEnd { get; private set; }
 
+    /// Set by --shot-delay <seconds> with --shot: wait before capturing, so a
+    /// state that appears after discovery (e.g. "service unreachable") can be
+    /// reviewed without a person watching the screen.
+    public static int ShotDelaySeconds { get; private set; }
+
     // Single-instance guard. Named across the whole machine, so a second copy
     // (manual double-click while one is already running, or the Startup-folder
     // shortcut firing at logon on top of an already-running instance) detects
@@ -145,6 +150,8 @@ public partial class App : Application
         for (var i = 0; i + 1 < e.Args.Length; i++)
         {
             if (e.Args[i] == "--shot") ShotPath = e.Args[i + 1];
+            if (e.Args[i] == "--shot-delay" && int.TryParse(e.Args[i + 1], out var delay))
+                ShotDelaySeconds = Math.Clamp(delay, 0, 120);
         }
         // A bare flag: parsed separately, because the loop above only looks at
         // arguments that are followed by a value.

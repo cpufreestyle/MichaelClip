@@ -100,9 +100,23 @@ public partial class MainWindow : Window
             if (App.ShotPath is { Length: > 0 } shot)
             {
                 // One layout pass after the screen switch, then dump the window
-                // to PNG and quit. Used by the UI checks, see --shot.
-                Dispatcher.BeginInvoke(new Action(() => CaptureTo(shot)),
-                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                // to PNG and quit. Used by the UI checks, see --shot. An
+                // optional delay lets time-dependent states settle first
+                // (e.g. the failed port sweep that flips a row to "unreachable").
+                if (App.ShotDelaySeconds > 0)
+                {
+                    _ = System.Threading.Tasks.Task.Run(async () =>
+                    {
+                        await System.Threading.Tasks.Task.Delay(
+                            TimeSpan.FromSeconds(App.ShotDelaySeconds));
+                        Dispatcher.Invoke(() => { ReloadDevices(force: true); CaptureTo(shot); });
+                    });
+                }
+                else
+                {
+                    Dispatcher.BeginInvoke(new Action(() => CaptureTo(shot)),
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
             }
         };
     }
@@ -391,7 +405,8 @@ public partial class MainWindow : Window
         }
         foreach (var p in BroadcastDiscovery.Shared.Peers)
         {
-            sb.Append("udp:").Append(p.Name).Append('|').Append(p.Host).Append('|').Append(p.Port).Append('\n');
+            sb.Append("udp:").Append(p.Name).Append('|').Append(p.Host).Append('|').Append(p.Port)
+              .Append('|').Append(p.ResolveFailed).Append('\n');
         }
         foreach (var k in KnownPeers.All)
         {
@@ -505,7 +520,8 @@ public partial class MainWindow : Window
             seen.Add(peer.Name);
             seenHosts.Add(peer.Host);
             DevicesPanel.Children.Add(DeviceRow(peer.Name, peer.Host, peer.Port, "Unknown", "", "",
-                peer.Port > 0 ? null : L10n.ResolvingPort));
+                peer.Port > 0 ? null : peer.ResolveFailed ? L10n.PortUnreachable : L10n.ResolvingPort,
+                peer.ResolveFailed));
         }
 
         if (DevicesPanel.Children.Count == 1)
@@ -574,7 +590,7 @@ public partial class MainWindow : Window
     }
 
     private Border DeviceRow(string name, string host, int port, string platform, string appId, string deviceId,
-        string? portSuffix = null)
+        string? portSuffix = null, bool resolveFailed = false)
     {
         var card = new Border
         {
@@ -636,10 +652,11 @@ public partial class MainWindow : Window
         {
             Width = 6,
             Height = 6,
-            Fill = port > 0 ? (Brush)Resources["Success"] : (Brush)Resources["Warning"],
+            Fill = port > 0 ? (Brush)Resources["Success"]
+                : resolveFailed ? (Brush)Resources["Error"] : (Brush)Resources["Warning"],
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
-            ToolTip = port > 0 ? L10n.Online : L10n.ResolvingPort
+            ToolTip = port > 0 ? L10n.Online : resolveFailed ? L10n.PortUnreachable : L10n.ResolvingPort
         });
         address.Children.Add(new TextBlock
         {
@@ -653,44 +670,76 @@ public partial class MainWindow : Window
 
         // actions
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var select = new Button
+        if (resolveFailed)
         {
-            Content = L10n.Pair,
-            Padding = new Thickness(12, 5, 12, 5),
-            Visibility = port > 0 ? Visibility.Visible : Visibility.Collapsed
-        };
-        var selectButton = select;
-        selectButton.Click += (_, _) => BeginPairingFor(host, port, appId, deviceId);
-        actions.Children.Add(selectButton);
+            // The peer answers UDP but its sync HTTP service is unreachable.
+            // Pairing/sending cannot work, so do not leave two dead buttons —
+            // offer the two actions that actually help: diagnose (fills the
+            // diagnosis box and runs the port probe) and a manual retry.
+            var diagnose = new Button
+            {
+                Content = L10n.Diagnose,
+                Padding = new Thickness(12, 5, 12, 5),
+                ToolTip = L10n.DiagnoseHint
+            };
+            diagnose.Click += async (_, _) =>
+            {
+                if (DiagnoseInput != null) DiagnoseInput.Text = host;
+                await RunDiagnosticsAsync();
+            };
+            actions.Children.Add(diagnose);
 
-        // A push to an unpaired device is rejected with 403, so do not offer a
-        // button that can only fail: label it for what it does and route it to
-        // the pairing box instead.
-        var paired = port > 0 && !string.IsNullOrEmpty(KnownPeers.TokenFor(host, port));
-        var send = new Button
-        {
-            Content = paired ? L10n.SendClipboard : L10n.PairThenSend,
-            Margin = new Thickness(6, 0, 0, 0),
-            Padding = new Thickness(12, 5, 12, 5),
-            IsEnabled = port > 0,
-            ToolTip = paired ? null : L10n.PairThenSendHint
-        };
-        var h = host;
-        var pt = port;
-        send.Click += async (_, _) =>
-        {
-            if (paired)
+            var retry = new Button
             {
-                await PushToAsync(h, pt);
-            }
-            else
+                Content = L10n.RetryResolve,
+                Margin = new Thickness(6, 0, 0, 0),
+                Padding = new Thickness(12, 5, 12, 5)
+            };
+            var peerNameForRetry = name;
+            retry.Click += (_, _) => BroadcastDiscovery.Shared.RetryResolve(peerNameForRetry);
+            actions.Children.Add(retry);
+        }
+        else
+        {
+            var select = new Button
             {
-                BeginPairingFor(h, pt, appId, deviceId);
-                MessageBox.Show(this, string.Format(L10n.PairRequiredFirst, h), Brand.AppName,
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        };
-        actions.Children.Add(send);
+                Content = L10n.Pair,
+                Padding = new Thickness(12, 5, 12, 5),
+                Visibility = port > 0 ? Visibility.Visible : Visibility.Collapsed
+            };
+            var selectButton = select;
+            selectButton.Click += (_, _) => BeginPairingFor(host, port, appId, deviceId);
+            actions.Children.Add(selectButton);
+
+            // A push to an unpaired device is rejected with 403, so do not offer a
+            // button that can only fail: label it for what it does and route it to
+            // the pairing box instead.
+            var paired = port > 0 && !string.IsNullOrEmpty(KnownPeers.TokenFor(host, port));
+            var send = new Button
+            {
+                Content = paired ? L10n.SendClipboard : L10n.PairThenSend,
+                Margin = new Thickness(6, 0, 0, 0),
+                Padding = new Thickness(12, 5, 12, 5),
+                IsEnabled = port > 0,
+                ToolTip = paired ? null : L10n.PairThenSendHint
+            };
+            var h = host;
+            var pt = port;
+            send.Click += async (_, _) =>
+            {
+                if (paired)
+                {
+                    await PushToAsync(h, pt);
+                }
+                else
+                {
+                    BeginPairingFor(h, pt, appId, deviceId);
+                    MessageBox.Show(this, string.Format(L10n.PairRequiredFirst, h), Brand.AppName,
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            };
+            actions.Children.Add(send);
+        }
 
         Grid.SetColumn(left, 0);
         Grid.SetColumn(actions, 1);
