@@ -2880,3 +2880,87 @@ Mac 复制 DEDUP-111420
 **重要**：`172.16.20.247` 的同步服务本身没起来/被拦，Windows 侧修复只是把死状态变成可诊断可重试，真正要恢复同步需在 Mac 上执行诊断报告里的步骤（本地网络权限、防火墙允许传入、⌘Q 完全重启、`lsof -nP -iTCP:13129 -sTCP:LISTEN` 确认监听）。
 
 **状态**：8 个文件 + 2 个新测试文件未提交、未推送；publish 已更新（dll 338944 字节，12/14 13:47:12）。
+
+---
+
+## 53. 设备卡片「发送/配对」按钮按全局状态误禁用（2026-12-13，已修复）
+
+**现象**：设备页 SM-S9380（`192.168.1.117:13129`）卡片带黄色告警
+「上次复制未送达该设备」，「配对」和「发送最新粘贴」两个按钮都是灰的，
+用户无法手动补发来消除告警。
+
+**取证**：实测手机 `/sync/syncInfo` 正常、`/sync/token` 返回 200 且与本机
+`mc.knownPeers` 中该行 `peerToken`（`aea0bf71…`）一致 —— 设备可达、凭证有效，
+是「能发却不让点」的纯 UI 缺陷，不是同步链路坏了。
+
+**根因**（`macos/MichaelClip/Views/DevicesViews.swift`）：
+`DeviceCard` 用 `PairingClient.shared.status` 这个**应用级单例状态**决定按钮禁用：
+- 发送按钮 `.disabled(pushing || pairing.status != "Trusted")`
+- 配对按钮（PairButton）`.disabled(sasCode.count != 6 || pairing.status == "Trusted")`
+
+该 status 只表示「本会话有没有点过配对」，App 一启动就回到 `Not paired`，
+跟某台设备有没有凭证无关。于是：(1) 重启后所有已配对设备的发送按钮全灰；
+(2) 任意一台配对成功后，其余所有设备的配对按钮全灰。
+
+**修复**：改为按设备自身凭证判断——
+- 新增 `peerHasCredential`：按 `peerIdentity`/host 在 `KnownPeers` 里查非空 `peerToken`；
+- 发送按钮 `.disabled(pushing || !peerHasCredential)`；
+- 配对按钮禁用条件里的全局 `Trusted` 换成 `isPaired`（= 本设备凭证 && 告警不是 `.notPaired`）；
+  凭证失效被拒时仍允许重新配对；
+- 手动推送成功 → `SyncHealth.clear`，失败 → 按 `SyncError.notPaired` 记 `.notPaired`、
+  其余记 `.unreachable`，让告警能自愈、且原因准确。
+
+改动文件：`macos/MichaelClip/Views/DevicesViews.swift`（仅 macOS；iOS/watch 的
+DeviceDetailView 各自持有独立 pairing 观察对象，不共享此单例，无此问题）。
+
+**验证状态（2026-12-13 更新：完整编译已通过）**：
+`xcrun swiftc -parse` 对该文件语法解析通过（exit 0）。完整 `xcodebuild`
+**BUILD SUCCEEDED**（`-scheme MichaelClip -destination platform=macOS`）。
+
+期间遇到的 SwiftUI 宏插件故障已定位并解决，记录如下供后续会话复用：
+- 现象：`swift-plugin-server produced malformed response` for `SwiftUIMacros.StateMacro`，
+  报在我没改过的 `PasteboardView.swift`/`SettingsViews.swift` 的 `@State` 行。
+- 排查：用 `git archive HEAD` 导出未修改的原始版本单独编译，**同样报错**；
+  脱离外层沙箱、换全新 DerivedData 目录均无效 → 与本项目代码无关。
+- 根因：Xcode 27.2 / Swift 6.4 起 `@State` 由属性包装器改为**宏**，宏展开插件
+  `libSwiftUIMacros.dylib` 由 `swift-plugin-server` 在沙箱中加载；本机
+  `sandbox-exec: sandbox_apply: Operation not permitted`，宏插件沙箱起不来，
+  进程返回 malformed response。
+- **解法**：给 Swift 编译器加 `-disable-sandbox` 即可绕过。命令行：
+  `xcodebuild ... OTHER_SWIFT_FLAGS="-disable-sandbox" build` → BUILD SUCCEEDED。
+  （最小复现 `xcrun swiftc -typecheck -disable-sandbox probe.swift` 同样通过。）
+  这是本机环境特性，非项目配置问题；在简介环境里直接用 Xcode.app GUI 构建通常不受影响。
+
+未改 UserDefaults 数据，token 与地址保持现状；修复生效需重新构建安装 App。
+尚未真机复验按钮告警自愈（需把新产物部署到 Mac 后观察）。
+
+---
+
+## 54. HANDOVER 合并冲突 + KnownPeers.forget 身份漏匹配（2026-12-16）
+
+**背景**：用户再发 SM-S9380 灰按钮截图（IP 已从 `192.168.1.117` 变 `172.16.20.252`）。
+排查确认当前机器并非截图那台 Mac（本机无安装 App / 无运行进程），截图那台跑的仍是
+未装 §53 修复的旧版 App —— §53 的修复逻辑本身正确：`172.16.20.252` 那行 token
+`aea0bf71…` 完整，`peerHasCredential` 会判 true，按钮应可点。
+
+**① HANDOVER.md 合并冲突（已解决）**：工作区处于 `git stash pop` 遗留的 `UU` 状态
+（`stash@{0} wip-52-devicecard` 仍在）。冲突两边各写一节 §52：
+- Updated upstream：Windows「正在解析端口…」死状态修复（12-14）+ v2.2.2 发布记录；
+- Stashed changes：macOS 设备卡片按钮修复（12-13，即 §53 内容）。
+两段均保留，编号去重：Windows 那段仍为 §52，macOS 那段改为 §53。
+`git add` 已标记解决，`UU` 清除。注意 stash 未 drop，需要时可用。
+
+**② KnownPeers.forget 身份漏匹配（已修复）**：`docs/selftest-knownpeers.swift`
+改成编译真实 KnownPeers 实现后跑出 1 条 FAIL —— `forget does erase`：
+`forget(deviceId:)` 只按 `deviceId` 过滤，但配对行的 `deviceId` 与
+`appInstanceId` 在 Android 上不同；测试里行是 `deviceId=D / appInstanceId=A`，
+调 `forget("A")` 删不掉。后果「解除配对」漏删，凭证残留、设备继续收到副本。
+修复（`macos/MichaelClip/Sync/KnownPeers.swift`）：与 `updateAddress` 一致，
+同时按 `deviceId` 或 `appInstanceId` 过滤。
+
+**验证**：自测 `swiftc docs/selftest-knownpeers.swift macos/MichaelClip/Sync/KnownPeers.swift`
+→ **ALL PASS**（exit 0，全部 20+ 条）。完整 `xcodebuild` BUILD SUCCEEDED。
+
+**状态**：本轮 4 文件均已 stage（HANDOVER.md / selftest-knownpeers.swift /
+KnownPeers.swift / DevicesViews.swift），未提交。截图那台 Mac 仍需安装 §53 新产物
+才能看到按钮自愈；手机当前离线（新旧 IP 均超时），告警是真实历史失败，属正常显示。

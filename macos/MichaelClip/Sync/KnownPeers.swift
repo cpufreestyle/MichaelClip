@@ -203,7 +203,12 @@ enum KnownPeers {
     }
 
     static func forget(deviceId: String) {
-        let list = all.filter { $0.deviceId != deviceId }
+        // Match on either identity, like updateAddress does. Rows paired before
+        // identity was recorded are keyed by the peer's app instance id, while
+        // discovery reports its device id; they differ on Android. Filtering on
+        // deviceId alone left those rows still paired after a "forget", so the
+        // held credential survived and the device kept receiving our copies.
+        let list = all.filter { $0.deviceId != deviceId && $0.appInstanceId != deviceId }
         if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: key)
         }

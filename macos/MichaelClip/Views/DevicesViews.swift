@@ -219,6 +219,21 @@ private struct DeviceCard: View {
         return deviceId.isEmpty ? host : deviceId
     }
 
+    /// Whether *this* peer already has a usable credential. `PairingClient.status`
+    /// is a single app-wide singleton: it only records whether a pairing was
+    /// attempted in this session and resets to "Not paired" on every launch,
+    /// even when KnownPeers still holds a perfectly valid token. Gating Send
+    /// on that global flag greyed out a healthy, reachable device and left the
+    /// "last copy not delivered" warning with no way to retry it by hand.
+    private var peerHasCredential: Bool {
+        KnownPeers.all.contains { peer in
+            (peer.deviceId == peerIdentity
+                || peer.appInstanceId == peerIdentity
+                || peer.host == host)
+                && (peer.peerToken?.isEmpty == false)
+        }
+    }
+
     private var port: Int {
         // The port the peer advertises, not the ephemeral local port of the
         // connection we happened to open.
@@ -265,7 +280,10 @@ private struct DeviceCard: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 110)
                 PairButton(sasCode: sasCode, pairing: pairing, host: host, port: port,
-                           peerAppInstanceId: device.endpoint.appInfo.appInstanceId, scheme: scheme)
+                           peerAppInstanceId: device.endpoint.appInfo.appInstanceId,
+                           isPaired: peerHasCredential
+                               && health.problems[peerIdentity] != .notPaired,
+                           scheme: scheme)
 
                 Button {
                     pushLatestPaste()
@@ -275,7 +293,7 @@ private struct DeviceCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(pushing || pairing.status != "Trusted")
+                .disabled(pushing || !peerHasCredential)
 
                 if let lastResult {
                     Text(lastResult)
@@ -317,11 +335,21 @@ private struct DeviceCard: View {
                 await MainActor.run {
                     pushing = false
                     lastResult = L10n.sent
+                    // A successful retry proves this peer is reachable again.
+                    // Clear the warning that made the user come here.
+                    SyncHealth.shared.clear(identity: peerIdentity)
                 }
             } catch {
                 await MainActor.run {
                     pushing = false
                     lastResult = error.localizedDescription
+                    // Keep the card honest when the manual retry fails too,
+                    // and distinguish "does not trust us" from "not reachable".
+                    if case SyncError.notPaired = error {
+                        SyncHealth.shared.record(.notPaired, identity: peerIdentity)
+                    } else {
+                        SyncHealth.shared.record(.unreachable, identity: peerIdentity)
+                    }
                 }
             }
         }
@@ -444,6 +472,9 @@ private struct PairButton: View {
     let host: String
     let port: Int
     let peerAppInstanceId: String
+    /// This peer's own credential, not the app-wide PairingClient status.
+    /// A global "Trusted" used to disable pairing on every other device too.
+    let isPaired: Bool
     let scheme: ColorScheme
 
     var body: some View {
@@ -463,6 +494,6 @@ private struct PairButton: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .disabled(sasCode.count != 6 || pairing.status == "Trusted")
+        .disabled(sasCode.count != 6 || isPaired)
     }
 }
