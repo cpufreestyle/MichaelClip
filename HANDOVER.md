@@ -2964,3 +2964,31 @@ DeviceDetailView 各自持有独立 pairing 观察对象，不共享此单例，
 **状态**：本轮 4 文件均已 stage（HANDOVER.md / selftest-knownpeers.swift /
 KnownPeers.swift / DevicesViews.swift），未提交。截图那台 Mac 仍需安装 §53 新产物
 才能看到按钮自愈；手机当前离线（新旧 IP 均超时），告警是真实历史失败，属正常显示。
+
+---
+
+## 55. 仓库同步快照（2026-12-17）
+
+**背景**：用户在 Windows 端发「更新交接同步仓库」。本地工作区干净、HEAD=`0028c4d`
+（12-14 那次同步提交，已推送）；远程 main 新增 3 提交，本地 0 落后。
+
+**拉取的远程提交**（`0028c4d..e5c7762`，快进无冲突）：
+- `96ad2e3`（12-15）chore：删掉误入仓库的会话截图
+  `.qoder-input-images/ad871cd6…png`，把 workbuddy 工作日志归档到
+  `docs/workbuddy-2026-12-13.md`，`.gitignore` 加一行。
+- `cc53159`（12-15）refactor(windows)：`Views/Views.cs`（原 1891 行）拆成 5 个
+  partial 文件——`Views.About.cs`(287) / `Views.Clipboard.cs`(311) /
+  `Views.Devices.cs`(298) / `Views.Settings.cs`(647) / `Views.Share.cs`(219)，
+  `Views.cs` 只剩 1693 行删除的骨架。纯结构拆分，无行为变更。
+- `e5c7762`（12-16）fix(macos)：§53 设备卡片发送按钮改为按每设备凭证门控
+  （`DevicesViews.swift` + `KnownPeers.swift`，配合 §54 的 forget 修复）。
+
+**验证**（Windows 端）：
+- `dotnet build MichaelClip.sln -v q`：**0 警告 0 错误**（拆分后的 5 个 partial 全部编过）。
+- 6 项测试 `DiscoveryStateTests / UpdateTests / DiagnosticsTests / FilterTests /
+  SyncServerTests / ProtocolCompatibility`：全 **ALL PASS**。
+- 注意：本机 `/c/Program Files/dotnet/dotnet` 无 SDK（报 No .NET SDKs found），
+  构建须用 `$HOME/.dotnet/dotnet.exe`（8.0.428）。
+
+**状态**：`main = origin/main`，0 ahead 0 behind，工作区干净。截图那台 Mac
+（SM-S9380/172.16.20.252）仍需安装含 §53+§54 修复的新产物才能看到按钮自愈。
