@@ -2992,3 +2992,38 @@ KnownPeers.swift / DevicesViews.swift），未提交。截图那台 Mac 仍需�
 
 **状态**：`main = origin/main`，0 ahead 0 behind，工作区干净。截图那台 Mac
 （SM-S9380/172.16.20.252）仍需安装含 §53+§54 修复的新产物才能看到按钮自愈。
+
+---
+
+## 56. Release v2.2.3（2026-12-21）
+
+**背景**：用户「同步 并更新release」。同步时本地/远程已 0/0 无新提交；v2.2.2 tag
+停在 12-09 的 `2f2ca20`，之后累积 20+ 提交（开机启动、自动更新、设备页失败态、
+配对码 v3、多端去重、macOS 更新检查/菜单接管、SyncServer 重复引号笔误等），
+且 `windows/publish` 还是 12-14 旧包。不发新版则自动更新检测永远显示「已是最新」，
+用户拿不到修复，故升版本重建发布。
+
+**版本号**：三端对齐 2.2.2 → 2.2.3，共 5 处：`Brand.cs`、`MichaelClip.csproj`、
+`Brand.swift`、`mc-ios-info.plist`、`project.pbxproj`（6 个 MARKETING_VERSION）。
+
+**构建产物**（`dotnet publish -c Release -r win-x64 --self-contained true`）：
+- `MichaelClip.dll` 345600 字节，sha256 `06065145dc51f1fb2e80205c26663928234e30914c88cd54f6c01554d5259a4c`
+- `MichaelClip.exe` 172032 字节，sha256 `2aad40d2b0a55d9fba1347253e45a054d4d3be67ab04818278110bd6da6efeb1`
+- `MichaelClip-2.2.3-win-x64.zip` 72381759 字节 / 464 文件，
+  sha256 `9b7053332681f52c7b7dcc7726f80a468a9b242ca0888c42ba792d2001789d60`
+- 已同步到唯一产物目录 `windows/publish/`（顶层 `publish/` 已不存在），
+  旧产物备份到 `%TEMP%\michaelclip-publish-old-223`。
+- `RELEASE-FINGERPRINT.md` 当前产物段改为 2.2.3，2.2.2 指纹移入历史；
+  产物目录新增 `PUBLISH-VERSION.txt`。
+
+**验证**：solution build 0 警告 0 错误；6 项测试全 ALL PASS；zip `unzip -t`
+无错误；包内 dll 字节搜索含 2.2.3、不含 2.2.2。
+
+**坑**：
+- 更新 publish 前须先停 `MichaelClip.exe`（本轮 PID 26944 正从 publish 运行，
+  锁住 dll 导致 `cp` 报 Device or resource busy）；`Stop-Process -Force` 后正常。
+- Bash 里 `powershell -Command Compress-Archive` 被安全策略拒（须用 PowerShell 工具）；
+  PowerShell 不认 Git Bash 的 `/tmp`（解析成 `D:\tmp`），须用 `pwd -W` 的真实路径
+  `C:/Users/qm081/AppData/Local/Temp`。
+
+**状态**：见 §57 / 提交记录（tag + Release 创建结果）。
