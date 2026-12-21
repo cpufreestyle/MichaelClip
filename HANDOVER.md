@@ -3026,4 +3026,9 @@ KnownPeers.swift / DevicesViews.swift），未提交。截图那台 Mac 仍需�
   PowerShell 不认 Git Bash 的 `/tmp`（解析成 `D:\tmp`），须用 `pwd -W` 的真实路径
   `C:/Users/qm081/AppData/Local/Temp`。
 
-**状态**：见 §57 / 提交记录（tag + Release 创建结果）。
+**状态**：提交 `740927f`（7 文件，+69/−24），已 push main；tag `v2.2.3` 指向
+`740927f` 并已 push（远程核对一致）。Release 已创建：
+`https://github.com/cpufreestyle/MichaelClip/releases/tag/v2.2.3`，资产
+`MichaelClip-2.2.3-win-x64.zip` 72381759 字节 uploaded。GitHub API
+`/releases/latest` 返回 `tag=v2.2.3` + 正确 zip 下载 URL → 自动更新链路可用。
+`main = origin/main`，0 ahead 0 behind，工作区干净。
