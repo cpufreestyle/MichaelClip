@@ -17,12 +17,15 @@ public static class NetworkInfo
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback) continue;
+            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback
+                or NetworkInterfaceType.Tunnel) continue;
+            if (IsVirtualAdapter(ni.Name)) continue;
 
             foreach (var ua in ni.GetIPProperties().UnicastAddresses)
             {
                 if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                 if (IPAddress.IsLoopback(ua.Address)) continue;
+                if (IsVirtualAddress(ua.Address)) continue;
 
                 list.Add(new SyncHostInfo
                 {
@@ -33,6 +36,27 @@ public static class NetworkInfo
             }
         }
         return list;
+    }
+
+    /// VPN / TUN adapters (Clash, Wintun, WireGuard, Hyper-V) are not LAN
+    /// reachable. Their fake-ip subnet (198.18.0.0/15) would otherwise win
+    /// PickBestHost's subnet match when both peers run the same proxy.
+    private static bool IsVirtualAdapter(string name)
+    {
+        foreach (var token in new[] { "tun", "tap", "wintun", "clash", "wireguard", "veth", "wsl" })
+        {
+            if (name.Contains(token, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsVirtualAddress(IPAddress address)
+    {
+        var b = address.GetAddressBytes();
+        if (b[0] == 127 || (b[0] == 169 && b[1] == 254)) return true;
+        if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return true;
+        if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
+        return false;
     }
 
     private static int PrefixLength(IPAddress mask)
@@ -59,11 +83,14 @@ public static class NetworkInfo
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback) continue;
+            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback
+                or NetworkInterfaceType.Tunnel) continue;
+            if (IsVirtualAdapter(ni.Name)) continue;
 
             foreach (var ua in ni.GetIPProperties().UnicastAddresses)
             {
                 if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                if (IsVirtualAddress(ua.Address)) continue;
                 var addr = ua.Address.GetAddressBytes();
                 var mask = ua.IPv4Mask.GetAddressBytes();
                 var bcast = new byte[4];

@@ -40,9 +40,16 @@ final class SyncServer: ObservableObject {
                     self.port = Int(listener.port?.rawValue ?? 0)
                     self.isRunning = true
                     self.lastError = nil
+                    DiagLog.write("SYNC", "listener ready port=\(self.port)")
                 case .failed(let error):
                     self.isRunning = false
+                    // Clear the published port too: observers tie mDNS
+                    // advertising to (isRunning, port), so keeping a stale
+                    // port here would leave a dead advertisement in the air.
+                    self.port = 0
                     self.lastError = error.localizedDescription
+                    NSLog("MichaelClip: sync listener failed: " + error.localizedDescription)
+                    DiagLog.write("SYNC", "listener failed \(error.localizedDescription)")
                     // A busy port is the common case (the real CrossPaste app
                     // owns the configured port). Retry once on an ephemeral
                     // port so this instance can still serve and advertise.

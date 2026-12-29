@@ -140,6 +140,7 @@ struct SettingsRow<Content: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(AppFont.settingsItemTitle(scheme))
+                    .foregroundStyle(Color.onSurface(scheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let subtitle {

@@ -3032,3 +3032,117 @@ KnownPeers.swift / DevicesViews.swift），未提交。截图那台 Mac 仍需�
 `MichaelClip-2.2.3-win-x64.zip` 72381759 字节 uploaded。GitHub API
 `/releases/latest` 返回 `tag=v2.2.3` + 正确 zip 下载 URL → 自动更新链路可用。
 `main = origin/main`，0 ahead 0 behind，工作区干净。
+
+---
+
+## 57. macOS 深色主题 / 广播修复 / 诊断日志 + `.246` 定界（2026-12-28 ~ 12-29）
+
+### 57.1 深色模式「字看不见」（12-28 18:43）
+
+- **现象**：系统外观 Dark + `cp.themeMode = system` 时，除蓝色选中胶囊外，设置页标题与
+  Picker 未选中项文字全黑不可见。
+- **根因**：App 只用 `ThemeStore.isDark` 来自绘背景色（#0A0A0A），但从未同步
+  `NSApp.appearance` 或 SwiftUI 环境的 `colorScheme`，原生文字仍按浅色 ink 渲染。
+- **修复**（4 文件）：
+  - `Theme/ThemeStore.swift`：新增 `applyAppearance()`，init 与 mode 变化时设
+    `NSApp.appearance` = darkAqua / aqua / nil。
+  - `Views/MainWindowView.swift`、`Views/SearchWindowView.swift`：注入
+    `.environment(\.colorScheme, scheme)`。
+  - `Views/SettingsViews.swift`：`SettingsRow` 标题显式 `.foregroundStyle(Color.onSurface(scheme))`。
+
+### 57.2 「已停止 + mDNS: 广播中」与 Windows 连不上本机（12-28 18:47）
+
+- **根因（两层）**：
+  1. `MichaelClipApp.observeServerPort()` 原本只在 `port != 0` 时启动广播，`port == 0`
+     直接 return 从不 `stopAdvertising()`；`SyncServer` 的 `.failed` 分支只置
+     `isRunning = false` 却保留旧 `port` → 监听挂掉后 mDNS 仍用旧端口发假广告。
+  2. VPN 假地址混入广播：`utun11`（Clash fake-ip `198.18.0.1`）被写进 `hostInfoList`
+     并随 mDNS TXT 广播。
+- **修复**：
+  - `MichaelClipApp.swift`：`observeServerPort()` 改为 `CombineLatest($isRunning, $port)`，
+    仅 `running && port != 0` 才 `startAdvertising`，否则立即 `stopAdvertising()`；
+    watchdog 间隔 25s → 12s。
+  - `Sync/SyncServer.swift`：`.failed` 分支清 `port = 0` 并写日志。
+  - `Sync/SyncProtocol.swift`：`localHostInfoList()` 排除 `utun*` 及 `198.18/19`、
+    `100.64-127`、`169.254`、`127` 保留段。
+  - `windows/MichaelClip/Sync/NetworkInfo.cs`：`LocalHostInfoList()` / `BroadcastTargets()`
+    同样过滤 Tunnel / 虚拟适配器名与保留地址（**本机无 dotnet，未编译验证**）。
+
+### 57.3 诊断与日志功能（12-28 20:03）
+
+- **新增** `macos/MichaelClip/Sync/DiagLog.swift`（已登记进 pbxproj macOS target）：
+  - `DiagLog`：追加写入沙箱 `Documents/michaelclip-diag.log`（ISO8601 带毫秒 + tag，
+    512KB 自动轮转，`recent(limit:)` / `clear()`）。
+  - `NetDiagnostics`：对目标跑 TCP 13129~13134 探测（NWConnection 区分 SYN 丢弃 /
+    连接被拒 / 开放但不应答 / `/sync/syncInfo` 正常），输出中文结论并写入日志。
+- **接入**：
+  - `Sync/PairingClient.swift`：`/sync/trust` 超时设 8s；`URLError` 细分为超时 /
+    连接被拒 / 断连 / DNS / 无网络，`lastError` 直接显示到卡片；配对开始/成功/拒绝/失败
+    写日志（不记录完整 token）。
+  - `MichaelClipApp.swift` / `SyncServer.swift` / `Sync/BonjourService.swift`：启动、
+    监听 ready/failed、广播 start/stop/publish、健康检查失败与重启全写日志。
+  - `Views/DevicesViews.swift`：设备卡片新增「诊断」「复制报告」；顶部新增
+    「查看诊断日志」（复制/清空）；`PairButton` 改为把具体错误显示在卡片上。
+  - `L10n.swift`：新增 diagnose / diagnosing / viewLog / copyReport / clearLog /
+    diagnosticLog / pairing / pairUnreachable / pairRejected / restartSync 文案。
+- **发布包**：`MichaelClip-2.2.3-mac.zip` 已更新，sha256
+  `17f858b3c8510ddab34502a3e866729e1599166c38a76baa80b4da526dc81f82`。
+
+### 57.4 诊断 ICMP 假阴性修复 + TCP 对照端口（12-29 14:50）
+
+- **现象**：App 内诊断对在线的 `.249` 也报「ICMP 无响应」——App 沙盒禁止调用
+  `/bin/ping`，属假阴性（终端 `ping` 实际是通的）。
+- **修复**（`DiagLog.swift`）：
+  - 新增 `controlPortsOpen(host:)`：TCP 探测无关对照端口 `[135, 445, 80, 443, 3389]`
+    （800ms 超时），报告增加「对照端口」行判断主机是否在线。
+  - ICMP 行改为「沙盒内未获 ICMP 权限（以 TCP 对照端口判断主机是否在线）」。
+  - 同步端口全 dropped 且 ICMP/对照端口有响应时，结论明确为「主机在线但同步端口
+    SYN 被丢弃 —— 对方防火墙未放行 13129 入站或第三方安全软件拦截」，并附
+    PowerShell 核对命令（`Get-NetConnectionProfile` / 入站规则 / 监听检查）。
+- **验证**：`xcodebuild` BUILD SUCCEEDED，ad-hoc 部署桌面新包（旧包备份到
+  `.workbuddy/app-backups/MichaelClip.app.bak-20261228-2010`），运行态正常。
+
+### 57.5 `.246`（DESKTOP-7T1OHA8）定界结论（12-29 14:50）
+
+- **实测（Mac 终端，非 App 沙盒）**：`ping 172.16.20.246` 3/3 0% 丢包、7ms、TTL 128；
+  TCP `135` OPEN；`445/139/3389/80` closed/filtered；`13129-13134` 全被丢弃。
+- **对照**：Mac → `.246:135` 成功；Mac → `.249:13129` 成功（`/sync/syncInfo` 正常）；
+  macOS 防火墙 `disabled`、block-all disabled；未安装 Little Snitch/LuLu，无网络扩展。
+- **结论**：**不是 Mac 侧拦截**，问题在 `.246` 入站侧：入站规则未生效（最可能是规则
+  Profile 不含当前网络类别，如「专用」规则遇上「公用」网络），或 MichaelClip 未运行/
+  未监听 13129。
+- **待用户在 `.246` 管理员 PowerShell 7 执行**：
+  - `Get-NetConnectionProfile | Format-Table InterfaceAlias, NetworkCategory`
+  - `Get-NetFirewallRule -Direction Inbound -Enabled True | Where-Object { ($_ |
+    Get-NetFirewallPortFilter).LocalPort -eq '13129' } | Select DisplayName, Profile, Action`
+  - `Get-NetTCPConnection -LocalPort 13129 -State Listen -ErrorAction SilentlyContinue`
+  - `Test-NetConnection 172.16.20.247 -Port 13129`
+  - 必要时：`New-NetFirewallRule -DisplayName 'MichaelClip Sync 13129-13134' -Direction
+    Inbound -Protocol TCP -LocalPort 13129-13134 -Action Allow -Profile Any`
+
+### 57.6 构建 / 部署注意与仓库状态（12-29）
+
+- **签名**：本机 `Mac Development` 证书 Team `6U2DQJ6Z2N` 丢失，只能用 ad-hoc：
+  `CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual`。
+- **Xcode 宏插件沙盒坑**：`swift-plugin-server produced malformed response` /
+  `sandbox_apply: Operation not permitted`，须加 `OTHER_SWIFT_FLAGS="-disable-sandbox"`。
+  （原始 HEAD 同样失败，属环境问题，不是代码问题。）
+- **部署流程**：`pkill -x MichaelClip` → 旧 App `mv` 到
+  `.workbuddy/app-backups/` → `cp -R` 新包到 `/Users/a1-6/Desktop/MichaelClip.app`
+  → `open -a`；运行态核对 `syncInfo appVersion 2.2.3`、13129 监听、mDNS 发布、
+  `hostInfoList` 仅 `172.16.20.247`。
+- **仓库状态**：HEAD `cc75c0a`（main = origin/main）；**未提交** 13 个修改文件
+  （macOS 12 + `windows/MichaelClip/Sync/NetworkInfo.cs`）+ 未跟踪
+  `macos/MichaelClip/Sync/DiagLog.swift`。`NetworkInfo.cs` 待 Windows 端编译验证。
+
+### 57.7 `.246` 打通确认 + 本轮改动入库（12-29）
+
+- **用户确认配对成功**。此前截图（12-29）显示：Mac `.247` 监听 13129 正常、
+  mDNS 广播中，`.246`（DESKTOP-7T1OHA8）绿点已解析端口 13129，但配对「连接超时」、
+  诊断 13129–13134 全 SYN 丢弃、对照端口 135 可连 —— 与 §57.5 定界完全一致，
+  且 mDNS 可发现证明 `.246` 进程在跑、服务在发布，**唯一缺口是入站防火墙**。
+  按 §57.5 给出的入站放行步骤处理后，用户回报成功。§57.5 定界结论二次确认。
+- **仓库同步**：§57 全部改动（macOS 深色主题 / 广播假死修复 / 地址过滤 /
+  DiagLog 诊断日志 / ICMP 假阴性修复，13 修改 + 新增 `DiagLog.swift`）
+  连同本节一并提交推送。`windows/.../NetworkInfo.cs` 仍待 Windows 端
+  `dotnet build` + 6 项测试验证（本机无 dotnet）。

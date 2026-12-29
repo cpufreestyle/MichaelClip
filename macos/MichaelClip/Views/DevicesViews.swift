@@ -9,6 +9,8 @@ struct DevicesContentView: View {
     @StateObject private var pairing = PairingClient.shared
     @State private var pushing = false
     @State private var pushResult: String?
+    @State private var showLog = false
+    @State private var logText = ""
     @ObservedObject private var pairingCode = PairingCode.shared
 
 
@@ -23,6 +25,7 @@ struct DevicesContentView: View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.outlineVariant(scheme))
+            if showLog { logPanel }
             if bonjour.discovered.isEmpty {
                 emptyState
             } else {
@@ -61,6 +64,39 @@ struct DevicesContentView: View {
         .padding(.horizontal, Spacing.large2X)
     }
 
+    private var logPanel: some View {
+        VStack(alignment: .leading, spacing: Spacing.tiny) {
+            HStack {
+                Text(L10n.diagnosticLog)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurface(scheme))
+                Spacer()
+                Button(L10n.copyReport) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(DiagLog.recent(limit: 300), forType: .string)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                Button(L10n.clearLog) {
+                    DiagLog.clear()
+                    logText = ""
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+            }
+            ScrollView {
+                Text(logText.isEmpty ? "—" : logText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 180)
+        }
+        .padding(Spacing.medium)
+        .background(Color.surfaceContainerLow(scheme))
+    }
+
     private var header: some View {
         VStack(spacing: Spacing.tiny2X) {
             HStack {
@@ -77,12 +113,21 @@ struct DevicesContentView: View {
                         .foregroundStyle(Color.onSurfaceVariant(scheme))
                 }
                 Button {
+                    server.restart(preferredPort: ConfigStore.shared.config.port)
                     bonjour.startBrowsing()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.borderless)
-                .help(L10n.searchNearby)
+                .help(L10n.restartSync)
+                Button {
+                    logText = DiagLog.recent(limit: 300)
+                    showLog.toggle()
+                } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.viewLog)
             }
             HStack(spacing: Spacing.small2X) {
                 Text(L10n.thisDevice + ": " + DeviceIdentity.deviceName)
@@ -203,6 +248,9 @@ private struct DeviceCard: View {
     @State private var sasCode: String = ""
 
     @State private var pushing = false
+    @State private var pairingInProgress = false
+    @State private var diagnosing = false
+    @State private var diagReport: String?
     @State private var lastResult: String?
 
     private var host: String {
@@ -281,9 +329,23 @@ private struct DeviceCard: View {
                     .frame(width: 110)
                 PairButton(sasCode: sasCode, pairing: pairing, host: host, port: port,
                            peerAppInstanceId: device.endpoint.appInfo.appInstanceId,
+                           peerDeviceId: device.endpoint.endpointInfo.deviceId,
                            isPaired: peerHasCredential
                                && health.problems[peerIdentity] != .notPaired,
+                           isPairing: $pairingInProgress,
+                           onResult: { lastResult = $0 },
                            scheme: scheme)
+
+                Button {
+                    runDiagnostics()
+                } label: {
+                    Label(diagnosing ? L10n.diagnosing : L10n.diagnose,
+                          systemImage: "stethoscope")
+                        .font(AppFont.propertyText(scheme))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(diagnosing)
 
                 Button {
                     pushLatestPaste()
@@ -295,12 +357,42 @@ private struct DeviceCard: View {
                 .controlSize(.small)
                 .disabled(pushing || !peerHasCredential)
 
-                if let lastResult {
-                    Text(lastResult)
-                        .font(AppFont.propertyText(scheme))
-                        .foregroundStyle(Color.onSurfaceVariant(scheme))
-                }
                 Spacer(minLength: 0)
+            }
+
+            // Pairing and manual push outcomes both land here. Previously a
+            // failed /sync/trust was swallowed in PairButton's catch, so
+            // clicking Pair on an unreachable peer looked like a dead button.
+            if let lastResult {
+                Text(lastResult)
+                    .font(AppFont.propertyText(scheme))
+                    .foregroundStyle(Color.onSurfaceVariant(scheme))
+            }
+
+            if let diagReport {
+                VStack(alignment: .leading, spacing: Spacing.tiny) {
+                    HStack {
+                        Text(L10n.diagnose)
+                            .font(AppFont.propertyText(scheme))
+                            .foregroundStyle(Color.onSurface(scheme))
+                        Spacer()
+                        Button(L10n.copyReport) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(
+                                diagReport + "\n\n" + DiagLog.recent(limit: 100), forType: .string)
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
+                    Text(diagReport)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color.onSurfaceVariant(scheme))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(Spacing.small)
+                .background(Color.surfaceContainerHighest(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small2X, style: .continuous))
             }
         }
         .padding(Spacing.small2X)
@@ -321,6 +413,19 @@ private struct DeviceCard: View {
         }
     }
 
+
+    private func runDiagnostics() {
+        diagnosing = true
+        diagReport = nil
+        DiagLog.write("DIAG", "UI diagnose requested \(host):\(port)")
+        Task {
+            let report = await NetDiagnostics.report(host: host, preferredPort: port)
+            await MainActor.run {
+                diagnosing = false
+                diagReport = report
+            }
+        }
+    }
 
     private func pushLatestPaste() {
         guard let latest = PasteStore.shared.items.first else {
@@ -472,28 +577,45 @@ private struct PairButton: View {
     let host: String
     let port: Int
     let peerAppInstanceId: String
+    let peerDeviceId: String
     /// This peer's own credential, not the app-wide PairingClient status.
     /// A global "Trusted" used to disable pairing on every other device too.
     let isPaired: Bool
+    @Binding var isPairing: Bool
+    let onResult: (String?) -> Void
     let scheme: ColorScheme
 
     var body: some View {
         Button {
+            isPairing = true
+            onResult(nil)
             Task {
                 do {
-                    try await PairingClient.shared.trust(
+                    try await pairing.trust(
                         host: host, port: port, token: sasCode,
-                        peerAppInstanceId: peerAppInstanceId)
+                        peerAppInstanceId: peerAppInstanceId,
+                        peerDeviceId: peerDeviceId)
+                    await MainActor.run {
+                        isPairing = false
+                        onResult(L10n.paired)
+                    }
                 } catch {
-                    // status/lastError already reflect the failure
+                    // PairingClient records the concrete URLError explanation
+                    // (timeout vs refused vs HTTP status) in lastError; show it
+                    // so the card tells the user *why* it failed.
+                    let detail = pairing.lastError ?? L10n.pairUnreachable
+                    await MainActor.run {
+                        isPairing = false
+                        onResult(detail)
+                    }
                 }
             }
         } label: {
-            Label(L10n.pair, systemImage: "key")
+            Label(isPairing ? L10n.pairing : L10n.pair, systemImage: "key")
                 .font(AppFont.propertyText(scheme))
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .disabled(sasCode.count != 6 || isPaired)
+        .disabled(sasCode.count != 6 || isPaired || isPairing)
     }
 }

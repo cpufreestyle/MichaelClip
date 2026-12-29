@@ -24,7 +24,10 @@ final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
 
     @Published var mode: ThemeMode {
-        didSet { persist() }
+        didSet {
+            persist()
+            applyAppearance()
+        }
     }
 
     private init() {
@@ -34,6 +37,7 @@ final class ThemeStore: ObservableObject {
         } else {
             mode = .system
         }
+        applyAppearance()
     }
 
     var colorScheme: ColorScheme? {
@@ -42,6 +46,20 @@ final class ThemeStore: ObservableObject {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+
+    /// Keep AppKit's effective appearance in sync with the chosen theme.
+    /// Without this, custom surfaces switch to dark while NSHostingView's
+    /// default text and native controls (Picker, Toggle, Slider) keep drawing
+    /// in light-mode ink — black text on a #0A0A0A background.
+    func applyAppearance() {
+        #if canImport(AppKit)
+        guard let colorScheme else {
+            NSApp.appearance = nil  // follow the system
+            return
+        }
+        NSApp.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        #endif
     }
 
     var isDark: Bool {

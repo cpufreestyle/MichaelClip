@@ -74,14 +74,30 @@ final class PairingClient: ObservableObject {
         let payload = TrustRequestPayload(pairingRequest: pairing, signature: signature,
                                          appInstanceId: DeviceIdentity.appInstanceId)
 
+        DiagLog.write("PAIR", "begin \(host):\(port) peer=\(peerAppInstanceId)/\(peerDeviceId)")
         let url = URL(string: "http://" + host + ":" + String(port) + "/sync/trust")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        // A silent 60-second URLSession default timeout makes a blocked peer
+        // look like the Pair button does nothing. Fail fast so the card can
+        // show a real reason.
+        request.timeoutInterval = 8
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(payload)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            let reason = Self.explain(error)
+            status = "Connection failed"
+            lastError = reason
+            DiagLog.write("PAIR", "FAIL \(host):\(port) -> \(reason)")
+            throw SyncError.connectionFailed(reason)
+        }
         guard let http = response as? HTTPURLResponse else {
+            DiagLog.write("PAIR", "FAIL \(host):\(port) -> no HTTP response")
             throw SyncError.connectionFailed("no response")
         }
 
@@ -95,6 +111,7 @@ final class PairingClient: ObservableObject {
             }
             status = "Trusted"
             lastError = nil
+            DiagLog.write("PAIR", "OK \(host):\(port) tokenPrefix=\(peerToken?.prefix(8) ?? "none")")
             // Remember the address so this peer stays reachable when discovery
             // is not (router multicast isolation, sleeping phone, dead mDNSd).
             // The app instance id has to be the peer's, not ours: the relay
@@ -127,7 +144,27 @@ final class PairingClient: ObservableObject {
         } else {
             status = "Rejected"
             lastError = "HTTP " + String(http.statusCode) + " " + body
+            DiagLog.write("PAIR", "REJECT \(host):\(port) HTTP \(http.statusCode) \(body.prefix(200))")
             throw SyncError.connectionFailed(lastError ?? "rejected")
+        }
+    }
+
+    /// Turns raw URLSession errors into a cause a user can act on.
+    private static func explain(_ error: Error) -> String {
+        guard let e = error as? URLError else { return error.localizedDescription }
+        switch e.code {
+        case .timedOut:
+            return "连接超时（对方防火墙拦截入站或同步服务未运行）"
+        case .cannotConnectToHost:
+            return "连接被拒绝（对方同步端口没有程序监听）"
+        case .networkConnectionLost:
+            return "连接中途断开"
+        case .cannotFindHost:
+            return "无法解析主机名"
+        case .notConnectedToInternet:
+            return "本机无网络连接"
+        default:
+            return e.localizedDescription
         }
     }
 

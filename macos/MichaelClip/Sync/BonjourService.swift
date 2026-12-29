@@ -192,12 +192,14 @@ private extension BonjourService.DiscoveredDevice {
 #if !os(watchOS)
 extension BonjourService: NetServiceDelegate {
     nonisolated func netServiceDidPublish(_ sender: NetService) {
+        DiagLog.write("MDNS", "published \(sender.name) port=\(sender.port)")
         Task { @MainActor in
             self.isAdvertising = true
         }
     }
 
     nonisolated func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        DiagLog.write("MDNS", "publish failed \(sender.name) \(errorDict.description)")
         Task { @MainActor in
             self.isAdvertising = false
             self.advertiseError = "publish failed: " + errorDict.description

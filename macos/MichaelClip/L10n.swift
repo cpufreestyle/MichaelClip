@@ -96,6 +96,14 @@ enum L10n {
     static var listeningOn: String { tr("Listening on", "监听端口") }
     static var stopped: String { tr("Stopped", "已停止") }
     static var pair: String { tr("Pair", "配对") }
+    static var pairing: String { tr("Pairing…", "配对中…") }
+    static var pairUnreachable: String {
+        tr("Pairing failed: device unreachable (check its firewall / sync service)",
+           "配对失败：无法连接该设备（检查对方防火墙/同步服务）")
+    }
+    static var pairRejected: String {
+        tr("Pairing failed: code rejected or expired", "配对失败：配对码被拒绝或已过期")
+    }
     static var yourPairingCode: String { tr("Your pairing code", "本机配对码") }
     static var rotateCode: String { tr("New code", "换一个") }
     static var sending: String { tr("Sending…", "发送中…") }
@@ -116,6 +124,13 @@ enum L10n {
     static var address: String { tr("Address", "地址") }
     static var paired: String { tr("Paired", "已配对") }
     static var searchNearby: String { tr("Search for nearby devices", "搜索附近设备") }
+    static var restartSync: String { tr("Restart sync service and mDNS advertising", "重启同步服务与广播") }
+    static var diagnose: String { tr("Diagnose", "诊断") }
+    static var diagnosing: String { tr("Diagnosing…", "诊断中…") }
+    static var viewLog: String { tr("View diagnostic log", "查看诊断日志") }
+    static var copyReport: String { tr("Copy report", "复制报告") }
+    static var clearLog: String { tr("Clear log", "清空日志") }
+    static var diagnosticLog: String { tr("Diagnostic log", "诊断日志") }
     static var settingsAppearance: String { tr("Appearance Settings", "外观设置") }
     static var settingsAppearanceDesc: String { tr("Theme, language, search window", "主题、语言、搜索窗口") }
     static var settingsPasteboard: String { tr("Pasteboard Settings", "剪贴板设置") }

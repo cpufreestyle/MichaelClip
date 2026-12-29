@@ -205,6 +205,12 @@ enum NetworkInfo {
                   current.pointee.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
                   addr.pointee.sa_family == UInt8(AF_INET) else { continue }
 
+            // VPN / TUN interfaces (e.g. Clash's 198.18.0.1 on utun11) are not
+            // reachable from LAN peers. Advertising them in hostInfoList lets a
+            // peer whose PickBestHost matches that subnet dial a dead address.
+            let iface = String(cString: current.pointee.ifa_name)
+            if iface.hasPrefix("utun") { continue }
+
             var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             let result = getnameinfo(
                 addr, socklen_t(addr.pointee.sa_len),
@@ -212,6 +218,8 @@ enum NetworkInfo {
                 nil, 0, NI_NUMERICHOST
             )
             guard result == 0 else { continue }
+            let host = String(cString: hostname)
+            if Self.isVirtualAddress(host) { continue }
 
             var prefix = 24
             if let mask = current.pointee.ifa_netmask {
@@ -224,11 +232,22 @@ enum NetworkInfo {
 
             list.append(SyncHostInfo(
                 networkPrefixLength: prefix,
-                hostAddress: String(cString: hostname),
+                hostAddress: host,
                 lastSeen: Int64(Date().timeIntervalSince1970 * 1000)
             ))
         }
         return list
+    }
+
+    /// RFC 2544 benchmarking (198.18.0.0/15, used by Clash/Surge fake-ip TUN),
+    /// CGNAT (100.64.0.0/10), link-local (169.254.0.0/16) and loopback are
+    /// never valid LAN sync targets.
+    private static func isVirtualAddress(_ ip: String) -> Bool {
+        if ip.hasPrefix("127.") || ip.hasPrefix("169.254.") { return true }
+        if ip.hasPrefix("198.18.") || ip.hasPrefix("198.19.") { return true }
+        if ip.hasPrefix("100."), let second = Int(ip.split(separator: ".").dropFirst().first ?? ""),
+           (64...127).contains(second) { return true }
+        return false
     }
 
     private static func prefixLength(from netmask: [CChar]) -> Int? {

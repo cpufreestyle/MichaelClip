@@ -75,6 +75,9 @@ struct MainWindowContent: View {
         .frame(minWidth: Layout.mainWindowSize.width, minHeight: Layout.mainWindowSize.height)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appBackground(scheme))
+        // Propagate the resolved scheme to SwiftUI's environment so default
+        // Text ink and native controls match our custom surfaces.
+        .environment(\.colorScheme, scheme)
     }
 
     private var sideMenu: some View {

@@ -126,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Auto-sync: a fresh local copy goes to every paired device.
             PasteRelay.shared.forward(data, originId: DeviceIdentity.appInstanceId)
         }
+        DiagLog.write("APP", "launch version=\(Brand.version) device=\(DeviceIdentity.deviceName) instance=\(DeviceIdentity.appInstanceId)")
         startSync()
         startSyncHealthCheck()
         startWindowRestorePolling()
@@ -142,11 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// visible effect is "other machines stop finding this one" — mDNS still
     /// advertises, but every `/sync/syncInfo` probe is dropped.
     ///
-    /// A loopback request every 25s catches this state. Two consecutive
+    /// A loopback request every 12s catches this state. Two consecutive
     /// failures restart the listener, which is cheap and restores discovery.
     private func startSyncHealthCheck() {
         syncHealthTimer?.invalidate()
-        syncHealthTimer = Timer.scheduledTimer(withTimeInterval: 25, repeats: true) { [weak self] _ in
+        syncHealthTimer = Timer.scheduledTimer(withTimeInterval: 12, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.checkSyncHealth() }
         }
     }
@@ -189,9 +190,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         syncHealthFailures += 1
         NSLog("MichaelClip: sync health check failed (\(syncHealthFailures)/2)")
+        DiagLog.write("HEALTH", "probe 127.0.0.1:\(currentPort) failed (\(syncHealthFailures)/2)")
         if syncHealthFailures >= 2 {
             syncHealthFailures = 0
             NSLog("MichaelClip: restarting unresponsive sync listener")
+            DiagLog.write("HEALTH", "restarting listener (preferred=\(ConfigStore.shared.config.port))")
             SyncServer.shared.restart(preferredPort: ConfigStore.shared.config.port)
         }
     }
@@ -252,27 +255,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Sync, mirrors CrossPaste.startApplication
 
-    /// Re-advertises over mDNS whenever the sync server's real port becomes
-    /// known. The listener resolves its port asynchronously, and it differs
-    /// from the configured one when the preferred port was busy, so
-    /// advertising before that point publishes a stale value.
+    /// Keeps mDNS advertising in lockstep with the listener's real state.
+    /// The listener resolves its port asynchronously, and it differs from the
+    /// configured one when the preferred port was busy. More importantly, a
+    /// stopped or failed listener previously left its last port published:
+    /// `port == 0` returned early and `.failed` kept the stale port, so the UI
+    /// showed "Stopped" + "mDNS: advertising" while LAN peers kept dialing a
+    /// dead port. Advertising must stop the moment the listener is not ready.
     private func observeServerPort() {
-        SyncServer.shared.$port
-            .removeDuplicates()
-            .sink { [self] port in
-                guard port != 0 else { return }
-                BonjourService.shared.startAdvertising(port: port)
+        Publishers.CombineLatest(SyncServer.shared.$isRunning, SyncServer.shared.$port)
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
+            .sink { [self] running, port in
+                Task { @MainActor in
+                    if running && port != 0 {
+                        DiagLog.write("MDNS", "startAdvertising port=\(port)")
+                        BonjourService.shared.startAdvertising(port: port)
+                    } else {
+                        DiagLog.write("MDNS", "stopAdvertising isRunning=\(running) port=\(port)")
+                        BonjourService.shared.stopAdvertising()
+                    }
+                }
             }
             .store(in: &cancellables)
-        // A published value only emits on change, so a port that was already
-        // resolved before we subscribed never arrives. Advertise it now.
-        let current = SyncServer.shared.port
-        if current != 0 {
-            BonjourService.shared.startAdvertising(port: current)
+        // Published values only emit on change, so an already-resolved state
+        // before subscribing never arrives. Sync it now.
+        applyAdvertisingState()
+    }
+
+    private func applyAdvertisingState() {
+        if SyncServer.shared.isRunning && SyncServer.shared.port != 0 {
+            BonjourService.shared.startAdvertising(port: SyncServer.shared.port)
+        } else {
+            BonjourService.shared.stopAdvertising()
         }
     }
 
     private func startSync() {
+        DiagLog.write("SYNC", "startSync preferredPort=\(ConfigStore.shared.config.port)")
         // Subscribe before starting so the first port change is not missed.
         observeServerPort()
         // The preferred port is the configured sync port; when it is taken
@@ -285,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try SyncServer.shared.start(preferredPort: 0)
             } catch {
                 NSLog("MichaelClip: sync start failed: " + error.localizedDescription)
+                DiagLog.write("SYNC", "start FAILED \(error.localizedDescription)")
                 return
             }
         }

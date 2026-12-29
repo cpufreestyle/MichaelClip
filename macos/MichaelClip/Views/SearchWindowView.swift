@@ -81,6 +81,7 @@ struct SearchWindowContent: View {
             RoundedRectangle(cornerRadius: CornerRadius.xLarge, style: .continuous)
                 .strokeBorder(Color.outlineVariant(scheme), lineWidth: 1)
         )
+        .environment(\.colorScheme, scheme)
     }
 
     private var searchBar: some View {
